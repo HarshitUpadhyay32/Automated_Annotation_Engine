@@ -1,0 +1,29 @@
+# Core framework
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+python-multipart==0.0.12
+
+# Configuration
+pydantic==2.10.3
+pydantic-settings==2.6.1
+python-dotenv==1.0.1
+
+# AI & Transcription
+openai-whisper==20240930
+google-generativeai==0.8.3
+
+# Math validation
+sympy==1.13.3
+
+# Image processing
+Pillow==11.0.0
+cairosvg==2.7.1
+
+# Video rendering (FFmpeg wrapper)
+ffmpeg-python==0.2.0
+
+# File handling
+aiofiles==24.1.0
+
+# HTTP client (for Gemini API)
+httpx==0.28.1

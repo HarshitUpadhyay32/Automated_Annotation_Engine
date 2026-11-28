@@ -1,0 +1,64 @@
+# ── Node / Frontend ───────────────────────────────────────────────────────────
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# ── Python / Backend ──────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+*.egg-info/
+.eggs/
+dist/
+build/
+*.so
+
+# ── Environment variables ─────────────────────────────────────────────────────
+.env
+.env.local
+.env.development
+.env.production
+*.env
+
+# ── Uploaded / generated files ────────────────────────────────────────────────
+backend/uploads/images/*
+backend/uploads/audio/*
+backend/generated/transcripts/*
+backend/generated/plans/*
+backend/generated/svg/*
+backend/generated/videos/*
+backend/generated/converted/*
+backend/generated/temp/*
+# Keep directory structure
+!backend/uploads/images/.gitkeep
+!backend/uploads/audio/.gitkeep
+!backend/generated/transcripts/.gitkeep
+!backend/generated/plans/.gitkeep
+!backend/generated/svg/.gitkeep
+!backend/generated/videos/.gitkeep
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/settings.json
+*.iml
+
+# ── Logs ─────────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── Whisper model cache ───────────────────────────────────────────────────────
+~/.cache/whisper/
