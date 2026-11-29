@@ -96,8 +96,8 @@ def _render_frames_and_encode(
                 write_dur = max((e - s) * 0.92, 0.6)
             anim_windows[aid] = (s, s + write_dur)
 
-        # Build sample timestamps: 4 FPS during active writing, single hold frame when idle
-        ANIM_STEP = 0.25  # smooth pen-writing animation while staying fast on low-CPU servers
+        # Build sample timestamps: ~3 FPS during active writing, single hold frame when idle
+        ANIM_STEP = 0.35  # smooth pen-writing animation while staying fast on 0.1 vCPU servers
         sample_times: List[float] = [0.0]
 
         def is_writing_at(t: float) -> bool:
@@ -173,9 +173,9 @@ def _render_frames_and_encode(
             with Image.open(io.BytesIO(png_bytes)) as overlay_img:
                 frame_img.paste(overlay_img, (0, 0), overlay_img)
 
-            frame_filename = f"frame_{idx:04d}.png"
+            frame_filename = f"frame_{idx:04d}.bmp"
             frame_filepath = tmp_dir / frame_filename
-            frame_img.convert("RGB").save(frame_filepath, format="PNG")
+            frame_img.convert("RGB").save(frame_filepath, format="BMP")
 
             concat_entries.append(f"file '{frame_filename}'\nduration {seg_duration:.3f}")
             if idx % 10 == 0:
@@ -183,7 +183,7 @@ def _render_frames_and_encode(
 
         # Final hold frame for ffmpeg concat demuxer
         if concat_entries:
-            last_frame = f"frame_{total_samples - 1:04d}.png"
+            last_frame = f"frame_{total_samples - 1:04d}.bmp"
             concat_entries.append(f"file '{last_frame}'")
 
         concat_txt_path = tmp_dir / "concat.txt"
@@ -201,10 +201,14 @@ def _render_frames_and_encode(
             "-i", str(audio_path),
             "-c:v", "libx264",
             "-preset", "ultrafast",
+            "-tune", "stillimage",
+            "-crf", "28",
+            "-threads", "2",
             "-pix_fmt", "yuv420p",
-            "-r", str(settings.VIDEO_FPS),
+            "-r", "10",
             "-c:a", "aac",
-            "-b:a", "192k",
+            "-b:a", "128k",
+            "-movflags", "+faststart",
             "-shortest",
             str(out_video_path),
         ]
