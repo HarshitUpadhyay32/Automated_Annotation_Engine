@@ -2,6 +2,7 @@
 Upload routes — universal visual/document/presentation & audio upload endpoints.
 """
 
+import asyncio
 import json
 import shutil
 import uuid
@@ -148,7 +149,7 @@ async def upload_audio(file: UploadFile = File(...)):
     normalized_wav = settings.UPLOAD_AUDIO_DIR / f"{file_id}_whisper.wav"
 
     try:
-        audio_info = probe_and_normalize_audio(saved_path, normalized_wav)
+        audio_info = await asyncio.to_thread(probe_and_normalize_audio, saved_path, normalized_wav)
     except Exception as e:
         saved_path.unlink(missing_ok=True)
         normalized_wav.unlink(missing_ok=True)

@@ -593,7 +593,7 @@ def probe_and_normalize_audio(input_path: Path, normalized_wav_path: Path) -> Di
     duration = float(fmt_info.get("duration") or 0.0)
     codec = stream_info.get("codec_name", "unknown")
 
-    # Normalize audio via FFmpeg for Whisper (16kHz mono, loudnorm)
+    # Fast 16kHz mono PCM WAV conversion for Whisper (avoids slow loudnorm on low-CPU hosts)
     norm_cmd = [
         "ffmpeg",
         "-y",
@@ -602,20 +602,11 @@ def probe_and_normalize_audio(input_path: Path, normalized_wav_path: Path) -> Di
         "-ar", "16000",
         "-ac", "1",
         "-c:a", "pcm_s16le",
-        "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
         str(normalized_wav_path),
     ]
     norm_res = subprocess.run(norm_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if norm_res.returncode != 0 or not normalized_wav_path.exists():
-        # Fallback without loudnorm filter if stream is very short (<0.5s)
-        fallback_cmd = [
-            "ffmpeg", "-y", "-i", str(input_path),
-            "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
-            str(normalized_wav_path),
-        ]
-        fb_res = subprocess.run(fallback_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if fb_res.returncode != 0 or not normalized_wav_path.exists():
-            raise ValueError(f"FFmpeg audio normalization failed: {fb_res.stderr[-300:]}")
+        raise ValueError(f"FFmpeg audio normalization failed: {norm_res.stderr[-300:]}")
 
     return {
         "duration": duration,

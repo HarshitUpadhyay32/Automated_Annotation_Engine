@@ -58,7 +58,8 @@ def _run_transcription_sync(audio_path: str) -> dict:
             audio_path,
             initial_prompt=MATH_INITIAL_PROMPT,
             word_timestamps=True,
-            vad_filter=True,
+            beam_size=1,
+            vad_filter=False,
         )
         raw_segments = []
         full_parts = []
