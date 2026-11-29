@@ -15,9 +15,13 @@ google-generativeai==0.8.3
 # Math validation
 sympy==1.13.3
 
-# Image processing
+# Image & Document processing
 Pillow==11.0.0
+pillow-heif>=0.20.0
 cairosvg==2.7.1
+pymupdf>=1.24.0
+python-pptx>=1.0.0
+python-docx>=1.1.0
 
 # Video rendering (FFmpeg wrapper)
 ffmpeg-python==0.2.0
