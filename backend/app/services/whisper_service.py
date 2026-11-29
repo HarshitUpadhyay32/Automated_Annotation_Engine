@@ -40,12 +40,13 @@ def get_whisper_model() -> whisper.Whisper:
 def _run_transcription_sync(audio_path: str) -> dict:
     """Synchronous Whisper transcription run in a background thread."""
     model = get_whisper_model()
-    # Transcribe with language detection and math prompt
+    # Transcribe with language detection and math prompt (fp16=False for CPU safety)
     result = model.transcribe(
         audio_path,
         initial_prompt=MATH_INITIAL_PROMPT,
         verbose=False,
         word_timestamps=True,
+        fp16=False,
     )
     return result
 

@@ -51,13 +51,21 @@ async function apiFetch<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<APIResponse<T>> {
-  const response = await fetch(`${API_PREFIX}${endpoint}`, {
-    headers: {
-      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
-      ...options?.headers,
-    },
-    ...options,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_PREFIX}${endpoint}`, {
+      headers: {
+        ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...options?.headers,
+      },
+      ...options,
+    });
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : 'Network error';
+    throw new Error(
+      `Cannot reach backend at ${BASE_URL} (${endpoint}): ${detail}. If on Render free tier, the server may be restarting or timed out — please retry in 30s.`
+    );
+  }
 
   const json = await response.json();
 

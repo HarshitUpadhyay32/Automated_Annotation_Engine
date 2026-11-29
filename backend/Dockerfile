@@ -2,7 +2,8 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8000 \
+    WHISPER_MODEL=tiny
 
 # Install system dependencies: FFmpeg, Cairo, build tools (for whisper/tiktoken)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,6 +39,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Clean up build tools to reduce image size
 RUN apt-get purge -y gcc g++ make rustc cargo && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+
+# Pre-download Whisper tiny model so first /transcribe request is fast and fits 512MB RAM
+RUN python -c "import whisper; whisper.load_model('tiny')"
 
 COPY . .
 
