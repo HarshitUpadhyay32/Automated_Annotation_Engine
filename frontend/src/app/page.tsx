@@ -17,7 +17,6 @@ import {
   generateTimeline,
   startVideoRender,
   getRenderStatus,
-  loadSampleData,
 } from '@/services/api';
 
 // ── Initial session state ─────────────────────────────────────────────────────
@@ -39,7 +38,6 @@ export default function HomePage() {
   const [session, setSession] = useState<AppSession>(initialSession);
   const [imageFile, setImageFile] = useState<UploadedFile | null>(null);
   const [audioFile, setAudioFile] = useState<UploadedFile | null>(null);
-  const [loadingSample, setLoadingSample] = useState(false);
 
   // Wake up Render free-tier backend on page load
   useEffect(() => {
@@ -120,56 +118,6 @@ export default function HomePage() {
     if (!session.imageFileId || !session.audioFileId) return;
     await runFullPipeline(session.imageFileId, session.audioFileId, session.sessionId);
   }, [session.imageFileId, session.audioFileId, session.sessionId, runFullPipeline]);
-
-  // ── One-Click Sample Loader + Auto Run ──────────────────────────────────────
-  const handleLoadSampleAndRun = async () => {
-    setLoadingSample(true);
-    updateSession({ error: null });
-
-    try {
-      const sample = await loadSampleData();
-      const newSessionId = uuidv4();
-
-      const img: UploadedFile = {
-        fileId: sample.image.fileId,
-        filename: sample.image.filename,
-        fileType: sample.image.fileType,
-        sizeBytes: sample.image.sizeBytes,
-        previewUrl: sample.image.previewUrl,
-      };
-
-      const aud: UploadedFile = {
-        fileId: sample.audio.fileId,
-        filename: sample.audio.filename,
-        fileType: sample.audio.fileType,
-        sizeBytes: sample.audio.sizeBytes,
-        previewUrl: undefined,
-      };
-
-      setImageFile(img);
-      setAudioFile(aud);
-      updateSession({
-        sessionId: newSessionId,
-        imageFileId: sample.image.fileId,
-        audioFileId: sample.audio.fileId,
-        transcript: null,
-        annotationPlan: null,
-        stepPlan: null,
-        validationReport: null,
-        timeline: null,
-        videoStatus: null,
-        currentStage: 'idle',
-      });
-
-      // Immediately run the pipeline with the sample
-      await runFullPipeline(sample.image.fileId, sample.audio.fileId, newSessionId);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Failed to load sample data.';
-      updateSession({ error: msg, currentStage: 'failed' });
-    } finally {
-      setLoadingSample(false);
-    }
-  };
 
   // ── Transcribe only ─────────────────────────────────────────────────────────
   const handleTranscribeOnly = async () => {
@@ -301,22 +249,6 @@ export default function HomePage() {
             )}
           </button>
 
-          {/* ONE CLICK SAMPLE */}
-          <button
-            onClick={handleLoadSampleAndRun}
-            disabled={isProcessing || loadingSample}
-            className="btn-accent-yellow text-sm px-5 py-3"
-          >
-            {loadingSample ? (
-              <>
-                <span className="w-4 h-4 border-2 border-slate-900/30 border-t-slate-900 rounded-full animate-spin" />
-                Loading Sample...
-              </>
-            ) : (
-              <>⚡ One-Click Demo</>
-            )}
-          </button>
-
           {/* TRANSCRIBE ONLY */}
           {session.audioFileId && !session.transcript && (
             <button
@@ -342,7 +274,7 @@ export default function HomePage() {
 
         {!session.imageFileId && !session.audioFileId && (
           <p className="text-[#9CA3AF] text-xs">
-            Upload files above or click <span className="text-[#5A4BDA] font-semibold">⚡ One-Click Demo</span> to test the full pipeline
+            Upload your question image and teacher audio above to generate an annotated educational video
           </p>
         )}
         {session.imageFileId && !session.audioFileId && (
