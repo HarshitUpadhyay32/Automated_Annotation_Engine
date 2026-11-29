@@ -1,289 +1,394 @@
 # 🎓 Automated Annotation System
 
-> Convert a teacher's narration audio + question image into a professional educational MP4 video with progressive, synchronized annotations — automatically.
+### AI-Powered Educational Video Annotation Studio
+
+Transform a teacher's narration and a question image into a synchronized educational video with progressive, step-by-step annotations.
+
+<p align="center">
+  <a href="https://pwannotationengine.netlify.app/">
+    <strong>🚀 Live Demo — Try the Application</strong>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/HarshitUpadhyay32/Automated_Annotation_Engine">GitHub Repository</a> •
+  <a href="https://pwannotationengine.netlify.app/">Live Website</a>
+</p>
 
 ---
 
-## 🏗️ Architecture
+## 📌 Overview
 
+The **Automated Annotation System** is an AI-powered educational video generation platform designed to simplify the creation of teaching videos.
+
+Users can upload a question image and teacher narration audio. The system processes the inputs, transcribes the narration, understands the educational content, generates progressive annotations, synchronizes them with the audio, and renders an MP4 video.
+
+The platform combines Gemini AI with a rule-based fallback engine to support annotation planning when Gemini is unavailable.
+
+## ✨ Key Features
+
+- **Question Image Upload:** Upload educational questions, documents, or slides.
+- **Audio Upload:** Upload teacher narration in supported audio formats.
+- **Direct Voice Recording:** Record narration directly through the browser.
+- **Speech Recognition:** Convert narration into timestamped text using Whisper.
+- **AI-Powered Understanding:** Use Google Gemini to understand images and narration.
+- **Fallback Annotation Engine:** Use rule-based annotation planning if Gemini is unavailable or an API request fails.
+- **Progressive Annotations:** Generate step-by-step educational explanations.
+- **Mathematical Validation:** Validate mathematical expressions using SymPy.
+- **Audio Synchronization:** Align annotations with narration timing.
+- **Video Rendering:** Generate educational MP4 videos using FFmpeg.
+- **Preview and Download:** Preview and download generated videos.
+
+## 🖥️ Live Application
+
+**Try the application here:**
+
+https://pwannotationengine.netlify.app/
+
+The application interface supports:
+- Question image or document upload
+- Teacher narration upload
+- Browser-based audio recording
+- One-click demo workflow
+
+## 🏗️ Technology Stack
+
+| Component | Technology |
+|---|---|
+| Frontend | Next.js, TypeScript |
+| Backend | Python, FastAPI |
+| AI Understanding | Google Gemini API |
+| AI Fallback | Rule-based annotation engine |
+| Speech Recognition | OpenAI Whisper |
+| Mathematical Validation | SymPy |
+| Image Processing | Pillow |
+| Vector Graphics | SVG, CairoSVG |
+| Video Processing | FFmpeg |
+| Frontend Hosting | Netlify |
+| Backend Hosting | Render |
+
+## ⚙️ System Architecture
+
+```text
+       Question Image + Teacher Audio
+                    |
+                    v
+             Next.js Frontend
+                    |
+                    v
+              FastAPI Backend
+                    |
+          +---------+---------+
+          |         |         |
+          v         v         v
+       Whisper    Gemini    Image
+      Transcribe    AI     Processing
+          |         |
+          |    Fallback Engine
+          |         |
+          +----+----+
+               |
+               v
+       Annotation Planning
+               |
+               v
+       Mathematical Validation
+              (SymPy)
+               |
+               v
+       Progressive SVG Annotations
+               |
+               v
+       Audio Synchronization
+               |
+               v
+         FFmpeg Rendering
+               |
+               v
+         Final MP4 Video
+               |
+               v
+        Preview and Download
 ```
-Teacher Audio (MP3/WAV/M4A)  +  Question Image (PNG/JPG)
-                    ↓
-            FastAPI Backend
-                    ├── Whisper          → Timestamped transcript
-                    ├── Gemini API       → Structured annotation plan
-                    ├── SymPy            → Math validation
-                    ├── SVG Engine       → Progressive annotations
-                    ├── Sync Engine      → Audio/annotation timeline
-                    └── FFmpeg           → Final MP4
-                    ↓
-           Next.js Frontend
-                    └── Preview + Download
+
+## 📂 Project Structure
+
+```text
+Automated_Annotation_Engine/
+│
+├── backend/
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── routes/
+│   │   ├── services/
+│   │   ├── models/
+│   │   ├── utils/
+│   │   └── config/
+│   │
+│   ├── generated/
+│   ├── uploads/
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   └── .env.example
+│
+├── frontend/
+│   ├── src/
+│   │   ├── app/
+│   │   ├── components/
+│   │   ├── services/
+│   │   └── types/
+│   └── package.json
+│
+├── docs/
+├── sample_data/
+├── netlify.toml
+├── render.yaml
+├── .gitignore
+└── README.md
 ```
 
----
+## 🚀 Getting Started
 
-## 📋 Prerequisites
+### 1. Clone the Repository
 
-| Tool | Version | Install |
-|---|---|---|
-| Node.js | ≥ 18 | https://nodejs.org |
-| Python | ≥ 3.10 | https://python.org |
-| FFmpeg | Latest | See below |
-| Git | Latest | https://git-scm.com |
+```bash
+git clone https://github.com/HarshitUpadhyay32/Automated_Annotation_Engine.git
 
-### FFmpeg Installation
+cd Automated_Annotation_Engine
+```
+
+### 2. Backend Setup
+
+Navigate to the backend:
+
+```bash
+cd backend
+```
+
+Create a Python virtual environment:
+
+```bash
+python -m venv venv
+```
+
+Activate it:
+
+**Windows:**
+```bash
+venv\Scripts\activate
+```
+
+**macOS / Linux:**
+```bash
+source venv/bin/activate
+```
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Install FFmpeg if it is not already available.
+
+**Ubuntu / Debian:**
+```bash
+sudo apt update
+sudo apt install ffmpeg
+```
 
 **macOS:**
 ```bash
 brew install ffmpeg
 ```
 
-**Ubuntu/Debian:**
-```bash
-sudo apt update && sudo apt install ffmpeg
-```
-
-**Windows:**
-Download from https://ffmpeg.org/download.html and add to PATH.
-
-Verify: `ffmpeg -version`
-
----
-
-## ⚡ Quick Start
-
-### 1. Clone and configure environment
+Check installation:
 
 ```bash
-git clone <repo-url>
-cd Automated-Annotation-System
-
-# Copy environment template
-cp backend/.env.example backend/.env
+ffmpeg -version
 ```
 
-Edit `backend/.env` and set your Gemini API key:
+### 3. Configure Environment Variables
+
+Create your local environment file:
+
+```bash
+cp .env.example .env
+```
+
+Configure the following values:
+
 ```env
-GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_API_KEY=your_gemini_api_key
+DEBUG=false
+APP_NAME=Automated Annotation System
+APP_VERSION=1.0.0
+FRONTEND_URL=http://localhost:3000
+WHISPER_MODEL=base
+MAX_IMAGE_SIZE_MB=20
+MAX_AUDIO_SIZE_MB=100
+VIDEO_FPS=30
+VIDEO_WIDTH=1280
+VIDEO_HEIGHT=720
 ```
 
-Get your Gemini API key: https://aistudio.google.com/app/apikey
+Get a Gemini API key:
 
----
+https://aistudio.google.com/app/apikey
 
-### 2. Backend setup
+**Security:** Never upload your actual API key to GitHub. Use environment variables for deployment secrets.
+
+### 4. Run the Backend
+
+From the `backend` directory:
 
 ```bash
-cd backend
-
-# Create virtual environment
-python -m venv venv
-
-# Activate virtual environment
-# macOS/Linux:
-source venv/bin/activate
-# Windows:
-venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the FastAPI server
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The API will be available at: http://localhost:8000
-Interactive docs: http://localhost:8000/docs
+Backend API:
 
----
+```text
+http://localhost:8000
+```
 
-### 3. Frontend setup
+Interactive API documentation:
+
+```text
+http://localhost:8000/docs
+```
+
+### 5. Frontend Setup
+
+Open a new terminal and navigate to the frontend:
 
 ```bash
 cd frontend
+```
 
-# Install dependencies
+Install dependencies:
+
+```bash
 npm install
+```
 
-# Create local env file
-echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local
+Create `.env.local`:
 
-# Run the Next.js dev server
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+Run the frontend:
+
+```bash
 npm run dev
 ```
 
-The app will be available at: http://localhost:3000
+Open:
 
----
-
-## 🌍 Environment Variables
-
-### Backend (`backend/.env`)
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `GEMINI_API_KEY` | ✅ Yes | — | Google Gemini API key |
-| `WHISPER_MODEL` | No | `base` | Whisper model size: `tiny/base/small/medium/large` |
-| `DEBUG` | No | `false` | Enable debug mode |
-| `FRONTEND_URL` | No | `http://localhost:3000` | Frontend URL for CORS |
-| `MAX_IMAGE_SIZE_MB` | No | `20` | Max image upload size |
-| `MAX_AUDIO_SIZE_MB` | No | `100` | Max audio upload size |
-| `VIDEO_FPS` | No | `30` | Output video frame rate |
-
-### Frontend (`frontend/.env.local`)
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `NEXT_PUBLIC_API_URL` | No | `http://localhost:8000` | FastAPI backend URL |
-
----
-
-## 🔧 Whisper Setup
-
-Whisper downloads model weights automatically on first run.
-
-```bash
-# Install whisper
-pip install openai-whisper
-
-# Test it works
-python -c "import whisper; m = whisper.load_model('base'); print('Whisper OK')"
+```text
+http://localhost:3000
 ```
 
-Model size guide:
-- `tiny` → Fastest, less accurate (~39MB)
-- `base` → Good balance (~74MB) — **recommended for development**
-- `small` → Better accuracy (~244MB)
-- `medium` → High accuracy (~769MB)
-- `large` → Best accuracy (~1.5GB)
+## 🔐 Environment Variables
 
----
+### Backend
 
-## 📂 Project Structure
+| Variable | Description |
+|---|---|
+| `GEMINI_API_KEY` | Google Gemini API key |
+| `DEBUG` | Enables or disables debug mode |
+| `APP_NAME` | Application name |
+| `APP_VERSION` | Application version |
+| `FRONTEND_URL` | Frontend origin for CORS |
+| `WHISPER_MODEL` | Whisper model size |
+| `MAX_IMAGE_SIZE_MB` | Maximum image upload size |
+| `MAX_AUDIO_SIZE_MB` | Maximum audio upload size |
+| `VIDEO_FPS` | Output video frame rate |
+| `VIDEO_WIDTH` | Output video width |
+| `VIDEO_HEIGHT` | Output video height |
 
-```
-Automated-Annotation-System/
-├── frontend/                     # Next.js + TypeScript
-│   ├── src/
-│   │   ├── app/                  # Next.js app router
-│   │   ├── components/           # UI components
-│   │   ├── services/api.ts       # FastAPI communication
-│   │   └── types/index.ts        # TypeScript types
-│   └── package.json
-│
-├── backend/                      # Python + FastAPI
-│   ├── app/
-│   │   ├── main.py               # Entry point
-│   │   ├── routes/               # API endpoints
-│   │   ├── services/             # Business logic
-│   │   ├── models/schemas.py     # Pydantic models
-│   │   ├── utils/                # File handling, validation
-│   │   └── config/settings.py   # Environment configuration
-│   ├── uploads/                  # Uploaded files
-│   ├── generated/                # Output files
-│   └── requirements.txt
-│
-├── sample_data/                  # Test inputs
-├── docs/                         # Architecture docs
-├── .gitignore
-└── README.md
-```
+### Frontend
 
----
+| Variable | Description |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | URL of the deployed or local FastAPI backend |
 
-## 🚀 API Endpoints
+## 🤖 Gemini AI + Fallback System
 
-| Method | Endpoint | Description |
+The application uses two annotation-planning paths:
+
+**1. Gemini AI**
+
+- Analyzes the question image and teacher narration.
+- Generates a structured annotation plan.
+- Helps create contextual, step-by-step educational explanations.
+
+**2. Rule-Based Fallback**
+
+- Activates when the Gemini API key is unavailable or an API request fails.
+- Uses rule-based processing to generate an annotation plan.
+- Supports transcript-based annotation and mathematical display formatting.
+
+This fallback helps maintain a basic annotation workflow when Gemini cannot be used. It is not a replacement for Gemini's full multimodal understanding.
+
+## 🔌 API Endpoints
+
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/v1/health` | Health check |
+| GET | `/api/v1/health` | Backend health check |
 | POST | `/api/v1/upload/image` | Upload question image |
-| POST | `/api/v1/upload/audio` | Upload teacher narration |
-| POST | `/api/v1/transcription/transcribe` | Transcribe audio (Whisper) |
+| POST | `/api/v1/upload/audio` | Upload narration |
+| POST | `/api/v1/transcription/transcribe` | Transcribe audio |
 | PUT | `/api/v1/transcription/transcript/{id}` | Edit transcript |
-| POST | `/api/v1/annotation/understand` | Analyze with Gemini |
-| POST | `/api/v1/annotation/timeline/{id}` | Generate sync timeline |
-| POST | `/api/v1/video/render` | Start video rendering |
-| GET | `/api/v1/video/status/{id}` | Poll render progress |
-| GET | `/api/v1/video/download/{id}` | Download final MP4 |
+| POST | `/api/v1/annotation/understand` | Understand educational content |
+| POST | `/api/v1/annotation/timeline/{id}` | Generate synchronized timeline |
+| POST | `/api/v1/video/render` | Render educational video |
+| GET | `/api/v1/video/status/{id}` | Check rendering status |
+| GET | `/api/v1/video/download/{id}` | Download generated video |
 
----
+## 🌐 Deployment
 
-## 📚 Development & Implementation Status (All 10 Parts Complete)
+| Service | Platform |
+|---|---|
+| Frontend | Netlify |
+| Backend | Render |
+| AI Service | Google Gemini API |
 
-| Part | Component & Feature | Status | Notes |
-|---|---|---|---|
-| **1** | Project Setup & Modular Architecture | ✅ Complete | FastAPI backend, Next.js 15 App Router, Pydantic models |
-| **2** | Image & Audio Upload + Direct Voice Recording | ✅ Complete | File upload + Web Audio API in-browser recorder with live visualizer |
-| **3** | Whisper Transcription & In-Place Segment Editing | ✅ Complete | OpenAI Whisper base model with math prompt + UI inline editor |
-| **4** | Gemini Multimodal Image & Narration Understanding | ✅ Complete | Gemini 1.5 Flash structured output + robust pedagogical fallback |
-| **5** | Step-by-Step Progressive Annotation Planning | ✅ Complete | Chronological sequencing, rule attribution, and dependencies |
-| **6** | SymPy Mathematical Validation Layer | ✅ Complete | Algebraic equality check & step equivalence verification |
-| **7** | SVG Progressive Annotation Engine | ✅ Complete | Dynamic SVG primitives: equations, highlights, arrows, handwriting |
-| **8** | Audio & Timeline Synchronization Engine | ✅ Complete | Timestamp matching, natural writing delays, state accumulation |
-| **9** | FFmpeg MP4 Video Rendering & Download Pipeline | ✅ Complete | CairoSVG rasterization, Pillow compositing, FFmpeg H.264/AAC |
-| **10** | End-to-End Integration, UI Polish & Documentation | ✅ Complete | Unified dashboard, live preview, progress tracker, export |
+**Live Frontend:** https://pwannotationengine.netlify.app/
 
----
+The frontend is deployed on Netlify. The backend deployment and API connection must be configured and verified separately for the complete generation pipeline to work in production.
 
-## 🎙️ Direct Web Audio Recording
+For the Render backend, configure the `GEMINI_API_KEY` environment variable in the Render dashboard. Do not commit secrets to the repository.
 
-Teachers can record their narration directly in their browser without any external recording software:
-- **One-Click Microphone Capture**: Click "Record Narration" to start recording.
-- **Real-Time Audio Visualizer**: Live animated frequency bars powered by Web Audio API `AnalyserNode`.
-- **Live Elapsed Timer**: Visual recording duration with pulsing recording indicator.
-- **In-Browser Audio Playback**: Listen back before submitting.
-- **Direct Submission**: Automatically packages audio into `.webm`/`audio/webm` and uploads directly to the backend.
+After backend deployment, configure the frontend's `NEXT_PUBLIC_API_URL` with the actual backend URL and redeploy the frontend.
 
----
+## 🔮 Future Improvements
 
-## 🧪 Testing the Complete Pipeline
+- More advanced annotation personalization.
+- Improved support for different educational subjects.
+- Better handling of complex mathematical diagrams.
+- Optimized video rendering and processing.
+- More annotation styles and customization options.
+- Improved deployment scalability.
 
-Run the end-to-end integration test with the included sample data ($2x + 5 = 15$ question image and 30-second teacher narration):
+## 👨‍💻 Author
 
-```bash
-# In backend directory with venv activated:
-source venv/bin/activate
-python -c "
-import asyncio
-from app.services.whisper_service import whisper_service
-from app.services.gemini_service import gemini_service
-from app.services.planner_service import planner_service
-from app.services.math_validator import math_validator
-from app.services.sync_engine import sync_engine
-from app.services.video_renderer import video_renderer
-import os
+**Harshit Upadhyay**
 
-print('Testing full automated annotation pipeline...')
-# Step 1: Transcribe
-t = whisper_service.transcribe_file('sample_data/narration.mp3')
-print(f'1. Whisper transcribed: {len(t[\"segments\"])} segments')
-# Step 2: Understand
-u = asyncio.run(gemini_service.understand_problem('sample_data/question.png', t['text']))
-print(f'2. Problem understood: {u.problem_statement}')
-# Step 3: Plan
-p = planner_service.create_plan(u)
-print(f'3. Plan created: {len(p.steps)} progressive steps')
-# Step 4: Validate
-v = math_validator.validate_plan(p)
-print(f'4. SymPy validation: overall_valid={v.overall_valid}')
-# Step 5: Sync
-tl = sync_engine.create_timeline(p, t['segments'])
-print(f'5. Timeline synced: {len(tl.entries)} timed events')
-# Step 6: Render
-output = 'backend/generated/videos/test_output.mp4'
-video_renderer.render_video(
-    image_path='sample_data/question.png',
-    audio_path='sample_data/narration.mp3',
-    timeline=tl,
-    output_path=output
-)
-print(f'6. Video rendered: {output} (Size: {os.path.getsize(output)} bytes)')
-"
-```
+GitHub: https://github.com/HarshitUpadhyay32
 
----
+Project: [Automated Annotation Engine](https://github.com/HarshitUpadhyay32/Automated_Annotation_Engine)
+
+Live Demo: https://pwannotationengine.netlify.app/
 
 ## 📄 License
 
-MIT
+MIT License
+
+---
+
+<p align="center">
+  <strong>Automated Annotation System</strong><br>
+  Making educational video creation smarter with AI.
+</p>
