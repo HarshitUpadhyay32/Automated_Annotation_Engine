@@ -1,6 +1,7 @@
 # ── Node / Frontend ───────────────────────────────────────────────────────────
 node_modules/
 .next/
+.netlify/
 out/
 dist/
 *.tsbuildinfo
