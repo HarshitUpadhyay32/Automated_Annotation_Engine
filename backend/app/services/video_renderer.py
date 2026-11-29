@@ -96,8 +96,8 @@ def _render_frames_and_encode(
                 write_dur = max((e - s) * 0.92, 0.6)
             anim_windows[aid] = (s, s + write_dur)
 
-        # Build sample timestamps: ~3 FPS during active writing, single hold frame when idle
-        ANIM_STEP = 0.35  # smooth pen-writing animation while staying fast on 0.1 vCPU servers
+        # Build sample timestamps: 2 FPS during active writing, single hold frame when idle
+        ANIM_STEP = 0.5  # fast pen-writing animation suited for 0.1 vCPU free-tier hosts
         sample_times: List[float] = [0.0]
 
         def is_writing_at(t: float) -> bool:
@@ -205,7 +205,7 @@ def _render_frames_and_encode(
             "-crf", "28",
             "-threads", "2",
             "-pix_fmt", "yuv420p",
-            "-r", "10",
+            "-r", "5",
             "-c:a", "aac",
             "-b:a", "128k",
             "-movflags", "+faststart",

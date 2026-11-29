@@ -36,7 +36,12 @@ def get_whisper_model() -> tuple[Any, str]:
             from faster_whisper import WhisperModel
 
             logger.info(f"Loading faster-whisper model '{model_name}' (int8 CPU)...")
-            _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
+            _whisper_model = WhisperModel(
+                model_name,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=2,
+            )
             _backend_type = "faster"
             logger.info(f"faster-whisper model '{model_name}' loaded successfully.")
         except ImportError:
@@ -57,8 +62,9 @@ def _run_transcription_sync(audio_path: str) -> dict:
         segments_iter, info = model.transcribe(
             audio_path,
             initial_prompt=MATH_INITIAL_PROMPT,
-            word_timestamps=True,
+            word_timestamps=False,
             beam_size=1,
+            condition_on_previous_text=False,
             vad_filter=False,
         )
         raw_segments = []
