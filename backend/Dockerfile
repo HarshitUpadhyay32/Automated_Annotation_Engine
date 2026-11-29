@@ -23,11 +23,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python deps (torch CPU-only first to save space, then the rest)
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel
+# Install Python deps (pin setuptools<81 so openai-whisper's setup.py finds pkg_resources)
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir "setuptools<81" wheel
 
 # Install torch CPU-only (much smaller than GPU version)
 RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+
+# Build openai-whisper without build isolation so it uses setuptools<81 (with pkg_resources)
+RUN pip install --no-cache-dir --no-build-isolation openai-whisper==20240930
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
