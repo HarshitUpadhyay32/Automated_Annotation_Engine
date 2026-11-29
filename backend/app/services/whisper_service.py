@@ -1,13 +1,13 @@
 """
 Whisper service — transcribes teacher narration audio to timestamped text segments.
-Supports mathematical terminology, pause handling, and phrase-level timestamping.
+Uses faster-whisper (CTranslate2 int8, low RAM & fast CPU) when available,
+with automatic fallback to openai-whisper for local environments.
 """
 
 import asyncio
 import logging
 from pathlib import Path
-from typing import Optional, List
-import whisper
+from typing import Optional, List, Any
 
 from app.config.settings import settings
 from app.models.schemas import TranscriptResponse, TranscriptSegment
@@ -15,7 +15,8 @@ from app.models.schemas import TranscriptResponse, TranscriptSegment
 logger = logging.getLogger(__name__)
 
 # Cached model instance in memory
-_whisper_model: Optional[whisper.Whisper] = None
+_whisper_model: Optional[Any] = None
+_backend_type: Optional[str] = None  # "faster" | "openai"
 
 # Math domain prompt to guide Whisper towards correct educational & algebraic terminology
 MATH_INITIAL_PROMPT = (
@@ -26,21 +27,66 @@ MATH_INITIAL_PROMPT = (
 )
 
 
-def get_whisper_model() -> whisper.Whisper:
-    """Load and cache the Whisper model."""
-    global _whisper_model
+def get_whisper_model() -> tuple[Any, str]:
+    """Load and cache the Whisper model (prefers faster-whisper for low memory)."""
+    global _whisper_model, _backend_type
     if _whisper_model is None:
-        model_name = settings.WHISPER_MODEL or "base"
-        logger.info(f"Loading Whisper model '{model_name}'...")
-        _whisper_model = whisper.load_model(model_name)
-        logger.info(f"Whisper model '{model_name}' loaded successfully.")
-    return _whisper_model
+        model_name = settings.WHISPER_MODEL or "tiny"
+        try:
+            from faster_whisper import WhisperModel
+
+            logger.info(f"Loading faster-whisper model '{model_name}' (int8 CPU)...")
+            _whisper_model = WhisperModel(model_name, device="cpu", compute_type="int8")
+            _backend_type = "faster"
+            logger.info(f"faster-whisper model '{model_name}' loaded successfully.")
+        except ImportError:
+            import whisper
+
+            logger.info(f"Loading openai-whisper model '{model_name}'...")
+            _whisper_model = whisper.load_model(model_name)
+            _backend_type = "openai"
+            logger.info(f"openai-whisper model '{model_name}' loaded successfully.")
+    return _whisper_model, _backend_type or "faster"
 
 
 def _run_transcription_sync(audio_path: str) -> dict:
     """Synchronous Whisper transcription run in a background thread."""
-    model = get_whisper_model()
-    # Transcribe with language detection and math prompt (fp16=False for CPU safety)
+    model, backend = get_whisper_model()
+
+    if backend == "faster":
+        segments_iter, info = model.transcribe(
+            audio_path,
+            initial_prompt=MATH_INITIAL_PROMPT,
+            word_timestamps=True,
+            vad_filter=True,
+        )
+        raw_segments = []
+        full_parts = []
+        for seg in segments_iter:
+            text = (seg.text or "").strip()
+            if text:
+                full_parts.append(text)
+            words = []
+            if seg.words:
+                for w in seg.words:
+                    words.append({
+                        "word": w.word,
+                        "start": w.start,
+                        "end": w.end,
+                    })
+            raw_segments.append({
+                "start": seg.start,
+                "end": seg.end,
+                "text": text,
+                "words": words,
+            })
+        return {
+            "language": getattr(info, "language", "en") or "en",
+            "text": " ".join(full_parts),
+            "segments": raw_segments,
+        }
+
+    # openai-whisper fallback
     result = model.transcribe(
         audio_path,
         initial_prompt=MATH_INITIAL_PROMPT,
@@ -75,18 +121,15 @@ async def transcribe_audio_file(
 
     for seg in raw_segments:
         text = seg.get("text", "").strip()
-        # Filter out empty or whitespace-only artifacts
         if not text:
             continue
 
         start_time = round(float(seg.get("start", 0.0)), 2)
         end_time = round(float(seg.get("end", 0.0)), 2)
 
-        # Ignore zero-duration glitches
         if end_time <= start_time:
             continue
 
-        # Extract word timestamps if present
         words_list = []
         for w in seg.get("words", []):
             word_str = w.get("word", "").strip()
@@ -108,7 +151,6 @@ async def transcribe_audio_file(
         )
         seg_id += 1
 
-    # If no segments detected (e.g. pure silence)
     if not parsed_segments:
         parsed_segments.append(
             TranscriptSegment(
@@ -120,7 +162,6 @@ async def transcribe_audio_file(
             )
         )
 
-    # Determine total duration from last segment or file
     duration = parsed_segments[-1].end if parsed_segments else 0.0
 
     return TranscriptResponse(

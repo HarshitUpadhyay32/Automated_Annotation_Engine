@@ -8,8 +8,8 @@ pydantic==2.10.3
 pydantic-settings==2.6.1
 python-dotenv==1.0.1
 
-# AI & Transcription
-openai-whisper==20240930
+# AI & Transcription (faster-whisper uses CTranslate2 int8 — fits 512MB RAM without PyTorch)
+faster-whisper==1.1.0
 google-generativeai==0.8.3
 
 # Math validation

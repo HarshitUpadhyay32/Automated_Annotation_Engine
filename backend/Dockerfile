@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     WHISPER_MODEL=tiny
 
-# Install system dependencies: FFmpeg, Cairo, build tools (for whisper/tiktoken)
+# Install FFmpeg, Cairo (for CairoSVG), and handwriting-friendly fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libcairo2 \
@@ -15,33 +15,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     shared-mime-info \
     fonts-dejavu-core \
     fonts-comic-neue \
-    gcc \
-    g++ \
-    make \
-    rustc \
-    cargo \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Install Python deps (pin setuptools<81 so openai-whisper's setup.py finds pkg_resources)
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir "setuptools<81" wheel
-
-# Install torch CPU-only (much smaller than GPU version)
-RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
-
-# Build openai-whisper without build isolation so it uses setuptools<81 (with pkg_resources)
-RUN pip install --no-cache-dir --no-build-isolation openai-whisper==20240930
+RUN pip install --no-cache-dir --upgrade pip
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Clean up build tools to reduce image size
-RUN apt-get purge -y gcc g++ make rustc cargo && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
-
-# Pre-download Whisper tiny model so first /transcribe request is fast and fits 512MB RAM
-RUN python -c "import whisper; whisper.load_model('tiny')"
+# Pre-download faster-whisper tiny int8 model so first /transcribe request is instant
+RUN python -c "from faster_whisper import WhisperModel; WhisperModel('tiny', device='cpu', compute_type='int8')"
 
 COPY . .
 
