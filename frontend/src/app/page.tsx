@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import ImageUploader from '@/components/ImageUploader';
 import AudioUploader from '@/components/AudioUploader';
@@ -11,6 +11,7 @@ import Timeline from '@/components/Timeline';
 import VideoPlayer from '@/components/VideoPlayer';
 import type { AppSession, UploadedFile } from '@/types';
 import {
+  checkHealth,
   transcribeAudio,
   generateAnnotationPlan,
   generateTimeline,
@@ -39,6 +40,11 @@ export default function HomePage() {
   const [imageFile, setImageFile] = useState<UploadedFile | null>(null);
   const [audioFile, setAudioFile] = useState<UploadedFile | null>(null);
   const [loadingSample, setLoadingSample] = useState(false);
+
+  // Wake up Render free-tier backend on page load
+  useEffect(() => {
+    checkHealth().catch(() => {});
+  }, []);
 
   const updateSession = useCallback((patch: Partial<AppSession>) => {
     setSession((prev) => ({ ...prev, ...patch }));

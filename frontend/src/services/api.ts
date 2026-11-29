@@ -14,8 +14,20 @@ import type {
   FilePageInfo,
 } from '@/types';
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const API_PREFIX = `${BASE_URL}/api/v1`;
+
+function getNetworkErrorMessage(kind: 'file' | 'audio'): string {
+  if (
+    BASE_URL.includes('localhost') &&
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
+    return `Backend URL not configured (still pointing to ${BASE_URL}). Set NEXT_PUBLIC_API_URL in Netlify Environment Variables to your Render URL and redeploy.`;
+  }
+  return `Network error during ${kind} upload (backend: ${BASE_URL}). If using Render free tier, the server may be waking up — please wait 30s and retry.`;
+}
 
 // ── Generic fetch wrapper ─────────────────────────────────────────────────────
 
@@ -138,7 +150,7 @@ export async function uploadImage(
       }
     };
 
-    xhr.onerror = () => reject(new Error('Network error during file upload'));
+    xhr.onerror = () => reject(new Error(getNetworkErrorMessage('file')));
     xhr.send(form);
   });
 }
@@ -203,7 +215,7 @@ export async function uploadAudio(
       }
     };
 
-    xhr.onerror = () => reject(new Error('Network error during audio upload'));
+    xhr.onerror = () => reject(new Error(getNetworkErrorMessage('audio')));
     xhr.send(form);
   });
 }
