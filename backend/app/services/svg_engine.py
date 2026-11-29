@@ -17,7 +17,7 @@ from app.models.schemas import (
 
 logger = logging.getLogger(__name__)
 
-HANDWRITING_FONT = "Bradley Hand, Chalkboard SE, Noteworthy, Patrick Hand, cursive"
+HANDWRITING_FONT = "Caveat, 'Patrick Hand', Kalam, 'Comic Neue', 'Bradley Hand', 'Chalkboard SE', cursive"
 
 
 def escape_svg_text(text: str) -> str:

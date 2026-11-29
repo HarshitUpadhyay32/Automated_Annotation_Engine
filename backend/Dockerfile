@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     WHISPER_MODEL=tiny
 
-# Install FFmpeg, Cairo (for CairoSVG), and handwriting-friendly fonts
+# Install FFmpeg, Cairo (for CairoSVG), and fontconfig for custom fonts
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libcairo2 \
@@ -13,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpangocairo-1.0-0 \
     libgdk-pixbuf-2.0-0 \
     shared-mime-info \
+    fontconfig \
     fonts-dejavu-core \
     fonts-comic-neue \
     && rm -rf /var/lib/apt/lists/*
@@ -28,6 +29,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN python -c "from faster_whisper import WhisperModel; WhisperModel('tiny', device='cpu', compute_type='int8')"
 
 COPY . .
+
+# Install genuine handwriting fonts (Caveat, Patrick Hand, Kalam) into Linux system fonts
+RUN mkdir -p /usr/share/fonts/truetype/handwriting && \
+    cp /app/app/fonts/*.ttf /usr/share/fonts/truetype/handwriting/ && \
+    fc-cache -fv
 
 EXPOSE 8000
 

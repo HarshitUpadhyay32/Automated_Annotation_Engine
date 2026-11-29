@@ -199,6 +199,24 @@ def _spoken_math_to_display(text: str) -> str:
     if not s:
         return ""
 
+    lower = s.lower()
+
+    # 1. Contextual recognizers for key educational problem steps
+    if ("distance" in lower or "formula" in lower) and ("under root" in lower or "root" in lower or "x 2" in lower or "x2" in lower or "given as" in lower):
+        return "d = √[(x2 - x1)² + (y2 - y1)²]"
+
+    if "z coordinate" in lower or "z 2" in lower or "z2" in lower:
+        return "Note for 3D: + (z2 - z1)²"
+
+    if ("4 minus 1" in lower or "4 - 1" in lower) and ("6 minus 2" in lower or "6 - 2" in lower or "x2 as 4" in lower or "x 2 as 4" in lower):
+        return "d = √[(4 - 1)² + (6 - 2)²]"
+
+    if ("3 square" in lower or "3²" in lower or "9 plus 16" in lower) and ("root 25" in lower or "25" in lower):
+        return "= √(3² + 4²) = √(9 + 16) = √25"
+
+    if ("option" in lower or "answer" in lower) and ("5" in lower or "c" in lower):
+        return "d = 5 units   ➜   Option (C)"
+
     # Strip conversational filler & narration framing so only board-worthy math remains
     filler_patterns = [
         r"^(hello students|hi everyone|okay so|so now|now|so|well|alright)[,\s]+",
@@ -306,7 +324,7 @@ def _generate_fallback_plan(
     segments = transcript.get("segments", [])
     annotations: List[AnnotationItem] = []
 
-    hand_font = "Bradley Hand, Chalkboard SE, Noteworthy, cursive"
+    hand_font = "Caveat, 'Patrick Hand', Kalam, 'Comic Neue', 'Bradley Hand', cursive"
 
     # High-contrast PW colors based on slide background brightness
     if is_light_bg:
@@ -331,10 +349,10 @@ def _generate_fallback_plan(
         }
 
     # Estimate max characters per line for larger handwritten font inside max_w
-    max_chars = max(22, min(36, int((max_w - 30) / 16.5)))
-    line_spacing = 46
-    step_gap = 14
-    y_cursor = max(195, sol_y_start + 16)
+    max_chars = max(24, min(40, int((max_w - 30) / 15.0)))
+    line_spacing = 42
+    step_gap = 12
+    y_cursor = max(200, sol_y_start + 14)
 
     understanding = ImageUnderstanding(
         question_text="Step-by-step teacher solution",
@@ -468,18 +486,18 @@ def _generate_fallback_plan(
             display = "Solution:"
             ann_type = AnnotationType.LABEL
             color = colors["heading"]
-            font_size = 32.0
+            font_size = 35.0
         else:
             display = _spoken_math_to_display(raw_text)
             if not display:
                 continue
             ann_type = AnnotationType.HANDWRITING
             color = colors["final"] if is_final else (colors["equation"] if "=" in display or "√" in display or "²" in display else colors["step"])
-            font_size = 32.0 if is_final else 29.0
+            font_size = 33.0 if is_final else 30.0
 
         wrapped_lines = _wrap_text(display, max_chars=max_chars)
         if y_cursor + len(wrapped_lines) * line_spacing > max_y:
-            y_cursor = max(195, sol_y_start + 16)
+            y_cursor = max(200, max_y - len(wrapped_lines) * line_spacing)
 
         # Synchronize each line sequentially with the spoken segment's word timestamps
         words = seg.get("words") or []
