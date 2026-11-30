@@ -17,7 +17,39 @@ from app.models.schemas import (
 
 logger = logging.getLogger(__name__)
 
-HANDWRITING_FONT = "Caveat, 'Patrick Hand', Kalam, 'Comic Neue', 'Bradley Hand', 'Chalkboard SE', cursive"
+HANDWRITING_FONT = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
+
+_UNICODE_TO_ASCII_MATH = {
+    "√": "sqrt",
+    "²": "^2",
+    "³": "^3",
+    "¹": "^1",
+    "⁰": "^0",
+    "➜": "=>",
+    "→": "->",
+    "⇒": "=>",
+    "×": "x",
+    "÷": "/",
+    "±": "+/-",
+    "≠": "!=",
+    "≤": "<=",
+    "≥": ">=",
+    "≈": "~",
+    "∞": "inf",
+    "π": "pi",
+    "θ": "theta",
+    "α": "alpha",
+    "β": "beta",
+    "Δ": "delta ",
+}
+
+
+def _sanitize_math_text(text: str) -> str:
+    """Replace Unicode math/arrow glyphs missing in handwriting fonts with clean ASCII."""
+    for sym, ascii_eq in _UNICODE_TO_ASCII_MATH.items():
+        if sym in text:
+            text = text.replace(sym, ascii_eq)
+    return text
 
 
 def escape_svg_text(text: str) -> str:
@@ -45,7 +77,7 @@ def render_annotation_element(
 
     ann_id = str(ann.get("annotation_id", "ann")).replace('"', "")
     ann_type = ann.get("type", "handwriting")
-    content = ann.get("content", "")
+    content = _sanitize_math_text(str(ann.get("content", "")))
     pos = ann.get("position", {})
     style = ann.get("style", {})
 

@@ -192,68 +192,60 @@ def _find_blank_region(
 
 def _spoken_math_to_display(text: str) -> str:
     """
-    Convert spoken English math from a Whisper transcript segment into concise,
-    humanized teacher board-writing (equations, formulas, substitutions, final answer).
+    Convert spoken English math/science from a Whisper transcript segment into concise,
+    humanized teacher board-writing using ASCII-safe symbols (no Unicode glyphs missing
+    in handwriting fonts). Works generically across algebra, geometry, physics, and chemistry.
     """
     s = text.strip()
     if not s:
         return ""
 
-    lower = s.lower()
-
-    # 1. Contextual recognizers for key educational problem steps
-    if ("distance" in lower or "formula" in lower) and ("under root" in lower or "root" in lower or "x 2" in lower or "x2" in lower or "given as" in lower):
-        return "d = √[(x2 - x1)² + (y2 - y1)²]"
-
-    if "z coordinate" in lower or "z 2" in lower or "z2" in lower:
-        return "Note for 3D: + (z2 - z1)²"
-
-    if ("4 minus 1" in lower or "4 - 1" in lower) and ("6 minus 2" in lower or "6 - 2" in lower or "x2 as 4" in lower or "x 2 as 4" in lower):
-        return "d = √[(4 - 1)² + (6 - 2)²]"
-
-    if ("3 square" in lower or "3²" in lower or "9 plus 16" in lower) and ("root 25" in lower or "25" in lower):
-        return "= √(3² + 4²) = √(9 + 16) = √25"
-
-    if ("option" in lower or "answer" in lower) and ("5" in lower or "c" in lower):
-        return "d = 5 units   ➜   Option (C)"
-
-    # Strip conversational filler & narration framing so only board-worthy math remains
+    # Strip conversational filler & narration framing so only board-worthy content remains
     filler_patterns = [
-        r"^(hello students|hi everyone|okay so|so now|now|so|well|alright)[,\s]+",
-        r"\b(distance between (?:2|two) points is given as|the distance between)\b",
-        r"\b(if there is z coordinate,?\s*we will also write)\b",
-        r"\b(we will also write|we will write as|we can write as|we will get)\b",
-        r"\b(which will be equal to|which comes out to be|comes out to be|is given as)\b",
-        r"\b(we do that|doing this calculation|so,?\s*the answer will be|the answer will be)\b",
-        r"\b(will be the answer|option number\s*[a-d]\s*will be the answer)\b",
+        r"^(hello students|hi everyone|hello everyone|okay so|ok so|so now|now|so|well|alright|let's see|let us see)[,\s]+",
+        r"\b(the question reads|question says|we have to find|we need to find)\b",
+        r"\b(we will also write|we will write as|we can write as|we will get|we get)\b",
+        r"\b(which will be equal to|which comes out to be|comes out to be|is given as|is given by)\b",
+        r"\b(we do that|doing this calculation|on solving this|solving further)\b",
+        r"\b(so,?\s*the answer will be|the answer will be|will be the answer)\b",
         r"\b(thank you|thanks)\.?$",
     ]
     for pat in filler_patterns:
         s = re.sub(pat, " ", s, flags=re.IGNORECASE)
 
-    # Symbolic math conversions
+    # Generic symbolic math & science conversions — ASCII only
+    # Note: convert variable subscripts (x 1, y 2) BEFORE turning "times" into "x"
     replacements = [
-        (r"\bunder root of\b", "√("),
-        (r"\bunder root\b", "√"),
-        (r"\bsquare root of\b", "√("),
-        (r"\bwhole square\b", ")²"),
-        (r"\bsquared\b", "²"),
-        (r"\bsquare\b", "²"),
-        (r"\bcubed\b", "³"),
+        (r"\b([xyz])\s*1\b", r"\g<1>1"),
+        (r"\b([xyz])\s*2\b", r"\g<1>2"),
+        (r"\b([xyz][12])\s+(?:as|is)\s+(-?\d+(?:\.\d+)?)\b", r"\1 = \2"),
+        (r"\bunder root of\b", "sqrt("),
+        (r"\bunder root\b", "sqrt("),
+        (r"\bsquare root of\b", "sqrt("),
+        (r"\bcube root of\b", "cbrt("),
+        (r"\bwhole square\b", ")^2"),
+        (r"\bwhole cube\b", ")^3"),
+        (r"\bsquared\b", "^2"),
+        (r"\bsquare\b", "^2"),
+        (r"\bcubed\b", "^3"),
+        (r"\bto the power(?: of)?\b", "^"),
+        (r"\bplus or minus\b", " __PM__ "),
+        (r"\bis not equal to\b", " __NEQ__ "),
+        (r"\bnot equal to\b", " __NEQ__ "),
+        (r"\bgreater than or equal to\b", " __GTE__ "),
+        (r"\bless than or equal to\b", " __LTE__ "),
+        (r"\bgreater than\b", " > "),
+        (r"\bless than\b", " < "),
         (r"\bis equal to\b", "="),
         (r"\bequals\b", "="),
+        (r"\btherefore\b", " __ARROW__ "),
+        (r"\bimplies\b", " __ARROW__ "),
         (r"\bplus\b", "+"),
         (r"\bminus\b", "-"),
-        (r"\bmultiplied by\b", "×"),
-        (r"\btimes\b", "×"),
+        (r"\bmultiplied by\b", "*"),
+        (r"\btimes\b", "*"),
         (r"\bdivided by\b", "/"),
-        (r"\bx\s*1\b", "x1"),
-        (r"\bx\s*2\b", "x2"),
-        (r"\by\s*1\b", "y1"),
-        (r"\by\s*2\b", "y2"),
-        (r"\bz\s*1\b", "z1"),
-        (r"\bz\s*2\b", "z2"),
-        (r"\b([xyz][12])\s+(?:as|is)\s+(\d+)\b", r"\1 = \2"),
+        (r"\boption\s*(?:number\s*)?\(?([a-d])\)?\b", r"Option (\1)"),
     ]
     for pat, rep in replacements:
         s = re.sub(pat, rep, s, flags=re.IGNORECASE)
@@ -262,25 +254,24 @@ def _spoken_math_to_display(text: str) -> str:
     s = re.sub(r"\b(?:so|and|then)\b", " ", s, flags=re.IGNORECASE)
     s = re.sub(r"\s*,\s*", " ", s)
     s = re.sub(r"\s*\.\s*$", "", s)
-    s = re.sub(r"\s*√\(\s*", " √(", s)
-    s = re.sub(r"\s*\)\s*²", ")²", s)
-    s = re.sub(r"\s*([=+\-×/])\s*", r" \1 ", s)
-    s = re.sub(r"\s+²", "²", s)
+    s = re.sub(r"\s*([=+\-*/])\s*", r" \1 ", s)
+    s = s.replace("__PM__", "+/-").replace("__NEQ__", "!=").replace("__GTE__", ">=").replace("__LTE__", "<=").replace("__ARROW__", "=>")
+    s = re.sub(r"\s*\^\s*", "^", s)
+    s = re.sub(r"\b(sqrt|cbrt)\(\s+", r"\1(", s)
+    s = re.sub(r"\s+\)\^([23])", r")^\1", s)
     s = re.sub(r"\s+", " ", s).strip()
 
-    # Add missing opening paren before )² if preceded by "a - b"
-    s = re.sub(r"(?<!\()\b([xy]\s*[12]|[0-9]+)\s*-\s*([xy]\s*[12]|[0-9]+)\)²", r"(\1 - \2)²", s)
+    # Add missing opening paren before )^2 if preceded by "a - b" or "a + b"
+    s = re.sub(r"(?<!\()\b([a-zA-Z0-9]+)\s*([+\-])\s*([a-zA-Z0-9]+)\)\^([23])", r"(\1 \2 \3)^\4", s)
 
-    # Balance any unclosed √(
+    # Balance any unclosed sqrt( or cbrt(
     open_count = s.count("(")
     close_count = s.count(")")
     if open_count > close_count:
         s += ")" * (open_count - close_count)
 
-    # Format multiple chained √(...) nicely as "= √(...)"
-    s = re.sub(r"\s+√\(", " = √(", s)
-    if s.startswith("= "):
-        s = s[2:]
+    # Uppercase Option (c) -> Option (C)
+    s = re.sub(r"Option \(([a-d])\)", lambda m: f"Option ({m.group(1).upper()})", s)
 
     return s.strip()
 
@@ -324,7 +315,7 @@ def _generate_fallback_plan(
     segments = transcript.get("segments", [])
     annotations: List[AnnotationItem] = []
 
-    hand_font = "Caveat, 'Patrick Hand', Kalam, 'Comic Neue', 'Bradley Hand', cursive"
+    hand_font = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
 
     # High-contrast PW colors based on slide background brightness
     if is_light_bg:
@@ -368,6 +359,8 @@ def _generate_fallback_plan(
     )
 
     prev_ann_id: Optional[str] = None
+    last_display: Optional[str] = None
+    min_y_floor = max(200, sol_y_start + 14)
     max_y = sol_y_start + max_h - 30
     underlined_question = False
     underlined_coords = False
@@ -382,8 +375,10 @@ def _generate_fallback_plan(
         ann_id = f"ann_{idx + 1}"
         lower = raw_text.lower()
 
+        has_math_op = any(k in lower for k in ("equal", "=", "plus", "minus", "root", "square", "divided", "multiplied"))
         is_intro = idx == 0 and (
-            "question reads" in lower or "options are" in lower or "hello students" in lower
+            any(k in lower for k in ("question reads", "options are", "hello students", "hi everyone", "find the", "calculate", "in this question"))
+            or (len(segments) > 2 and not has_math_op)
         )
         is_final = (
             idx == len(segments) - 1
@@ -489,15 +484,16 @@ def _generate_fallback_plan(
             font_size = 35.0
         else:
             display = _spoken_math_to_display(raw_text)
-            if not display:
+            if not display or display == last_display:
                 continue
             ann_type = AnnotationType.HANDWRITING
-            color = colors["final"] if is_final else (colors["equation"] if "=" in display or "√" in display or "²" in display else colors["step"])
+            color = colors["final"] if is_final else (colors["equation"] if "=" in display or "sqrt" in display else colors["step"])
             font_size = 33.0 if is_final else 30.0
 
+        last_display = display
         wrapped_lines = _wrap_text(display, max_chars=max_chars)
         if y_cursor + len(wrapped_lines) * line_spacing > max_y:
-            y_cursor = max(200, max_y - len(wrapped_lines) * line_spacing)
+            y_cursor = max(min_y_floor, max_y - len(wrapped_lines) * line_spacing)
 
         # Synchronize each line sequentially with the spoken segment's word timestamps
         words = seg.get("words") or []
