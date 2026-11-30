@@ -109,9 +109,17 @@ def render_annotation_element(
         )
 
     elif ann_type == AnnotationType.UNDERLINE or ann_type == "underline":
-        # Hand-drawn slightly curved underline animated from x -> x2
+        dash_array = style.get("dash_array")
         cur_x2 = x + (x2 - x) * progress
         cur_y2 = y + (y2 - y) * progress
+        if dash_array:
+            # Straight dotted/dashed divider line
+            return (
+                f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{cur_x2:.1f}" y2="{cur_y2:.1f}" '
+                f'stroke="{color}" stroke-width="{stroke_width}" '
+                f'stroke-dasharray="{dash_array}" stroke-linecap="round" opacity="{opacity}"/>'
+            )
+        # Hand-drawn slightly curved underline animated from x -> x2
         mid_x = (x + cur_x2) / 2.0
         mid_y = (y + cur_y2) / 2.0 + 3.2  # subtle natural hand arc
         pen_dot = (

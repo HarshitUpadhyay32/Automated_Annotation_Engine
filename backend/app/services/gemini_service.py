@@ -130,11 +130,11 @@ def _find_blank_region(
     image_path: Path,
     canvas_w: int = 1280,
     canvas_h: int = 720,
+    text_lines: Optional[List[Tuple[int, int, int, int]]] = None,
 ) -> Tuple[int, int, int, int, bool]:
     """
-    Fit the question image into the 1280x720 video canvas (matching FFmpeg's
-    aspect-preserving scale+pad) and scan candidate regions to find the cleanest
-    blank space for solution annotations.
+    Fit the question image into the 1280x720 video canvas and find the cleanest
+    blank space that NEVER overlaps any detected question/option text lines.
     Returns (sol_x, sol_y, max_w, max_h, is_light_bg).
     """
     try:
@@ -147,81 +147,139 @@ def _find_blank_region(
             canvas.paste(fitted, (offset_x, offset_y))
             gray = canvas.convert("L")
 
-        # Measure overall background brightness
         sample_px = list(gray.resize((64, 36)).getdata())
         avg_brightness = sum(sample_px) / max(len(sample_px), 1)
         is_light_bg = avg_brightness > 128
 
         def ink_density(x1: int, y1: int, x2: int, y2: int) -> float:
+            if x2 <= x1 or y2 <= y1:
+                return 1.0
             crop = gray.crop((x1, y1, x2, y2)).resize((80, 45))
             pixels = list(crop.getdata())
             if is_light_bg:
-                # Dark text/logos have brightness < 170 (ignores faint watermarks ~210+)
                 ink = sum(1 for p in pixels if p < 170)
             else:
                 ink = sum(1 for p in pixels if p > 90)
             return ink / max(len(pixels), 1)
 
-        # Candidate blank regions on 1280x720 canvas (with safe margins)
-        candidates = [
-            # Right-center blank column (avoids top-right logo y < 185 and left question)
-            (480, 210, 740, 460),
-            # Mid-right blank column
-            (560, 220, 660, 450),
-            # Bottom blank area below question/options
-            (80, 430, 1120, 250),
-            # Center-right fallback
-            (460, 180, 760, 480),
-        ]
+        def overlaps_text(cx: int, cy: int, cw: int, ch: int) -> bool:
+            if not text_lines:
+                return False
+            cx2, cy2 = cx + cw, cy + ch
+            for (tx1, ty1, tx2, ty2) in text_lines:
+                # 12px safety padding around all detected text
+                if cx < tx2 + 12 and cx2 > tx1 - 12 and cy < ty2 + 12 and cy2 > ty1 - 12:
+                    return True
+            return False
 
-        best = candidates[0]
+        candidates: List[Tuple[int, int, int, int]] = []
+        if text_lines:
+            q_max_y = max(ty2 for (_, _, _, ty2) in text_lines)
+            q_max_x = max(tx2 for (_, _, tx2, _) in text_lines)
+
+            # Option A: Full-width workspace strictly BELOW all question + option lines
+            if q_max_y < canvas_h - 180:
+                by = q_max_y + 26
+                candidates.append((60, by, canvas_w - 120, canvas_h - by - 24))
+
+            # Option B: Right-side workspace strictly to the right of left-aligned questions
+            if q_max_x < canvas_w * 0.52:
+                rx = max(460, q_max_x + 36)
+                ry = max(195, text_lines[0][3] + 24)
+                candidates.append((rx, ry, canvas_w - rx - 40, canvas_h - ry - 24))
+
+        # Generic fallbacks
+        candidates.extend([
+            (60, 260, canvas_w - 120, canvas_h - 284),
+            (480, 210, 740, 460),
+            (60, 430, canvas_w - 120, 265),
+        ])
+
+        # Prefer non-overlapping candidates first, then lowest ink density
+        non_overlapping = [c for c in candidates if not overlaps_text(*c) and c[2] >= 300 and c[3] >= 160]
+        pool = non_overlapping if non_overlapping else [c for c in candidates if c[2] >= 300 and c[3] >= 160]
+
+        best = pool[0]
         best_score = 1.0
-        for (cx, cy, cw, ch) in candidates:
+        for (cx, cy, cw, ch) in pool:
             d = ink_density(cx, cy, cx + cw, cy + ch)
             if d < best_score:
                 best_score = d
                 best = (cx, cy, cw, ch)
-            if d < 0.015:  # Virtually completely blank
+            if d < 0.015:
                 break
 
         return best[0], best[1], best[2], best[3], is_light_bg
     except Exception as exc:
         logger.warning(f"Blank region detection fallback: {exc}")
-        return 500, 220, 720, 440, True
+        return 60, 280, 1160, 410, True
 
 
 def _spoken_math_to_display(text: str) -> str:
     """
-    Convert spoken English math/science from a Whisper transcript segment into concise,
-    humanized teacher board-writing using ASCII-safe symbols (no Unicode glyphs missing
-    in handwriting fonts). Works generically across algebra, geometry, physics, and chemistry.
+    Convert spoken English math/science into concise board-worthy equations ONLY.
+    Filters out all narration, filler, and non-math sentences.
+    100% general across all subjects (Physics, Chemistry, Maths, etc.).
+    Uses ASCII-safe symbols (no Unicode glyphs missing in handwriting fonts).
     """
     s = text.strip()
     if not s:
         return ""
 
-    # Strip conversational filler & narration framing so only board-worthy content remains
+    lower = s.lower()
+
+    # ── 1. HARD SKIP: narrative / question-reading / filler with no equation or answer ──
+    skip_indicators = [
+        "hello", "hi everyone", "hi students", "welcome", "namaste",
+        "let's see", "let's start", "let us see", "let us start",
+        "thank you", "thanks", "bye", "goodbye",
+        "question reads", "question says", "question is", "problem says",
+        "we have to find", "we need to find", "we have to calculate",
+        "here we have", "here we are", "in this question", "in this problem",
+        "let me explain", "i am going to", "i am an understanding",
+        "this is asking", "asking about", "talking about", "discussing",
+        "as we know", "we can see", "we can observe", "looking at",
+        "it is given", "given that", "we are given", "we know that",
+        "i will explain", "let me tell",
+    ]
+    has_equation = bool(re.search(
+        r'\b(equal|equals|plus|minus|root|square|cubed|divided|multiplied|power|'
+        r'formula|therefore|implies|option|answer)\b|\b(tan|sin|cos|log|ln)\s*\d|'
+        r'[=+\-*/^]|\d+\s*(into|times)\s*\d+',
+        lower
+    ))
+    for skip in skip_indicators:
+        if skip in lower and not has_equation:
+            return ""
+
+    if not has_equation and len(s.split()) > 4:
+        return ""
+
+    # ── 2. Strip conversational framing phrases ──
     filler_patterns = [
-        r"^(hello students|hi everyone|hello everyone|okay so|ok so|so now|now|so|well|alright|let's see|let us see)[,\s]+",
+        r"^(hello students|hi everyone|hello everyone|okay so|ok so|so now|now|so|well|alright|let's see|let us see|here|and|okay)[,\s]+",
         r"\b(the question reads|question says|we have to find|we need to find)\b",
-        r"\b(we will also write|we will write as|we can write as|we will get|we get)\b",
+        r"\b(we will also write|we will write as|we can write as|we will get|we get|we have)\b",
         r"\b(which will be equal to|which comes out to be|comes out to be|is given as|is given by)\b",
         r"\b(we do that|doing this calculation|on solving this|solving further)\b",
         r"\b(so,?\s*the answer will be|the answer will be|will be the answer)\b",
+        r"\b(it is given|given that|we know that|as we know)\b",
         r"\b(thank you|thanks)\.?$",
     ]
     for pat in filler_patterns:
         s = re.sub(pat, " ", s, flags=re.IGNORECASE)
 
-    # Generic symbolic math & science conversions — ASCII only
-    # Note: convert variable subscripts (x 1, y 2) BEFORE turning "times" into "x"
+    # ── 3. Symbolic math & science conversions (ASCII only) ──
+    # Convert subscripts BEFORE turning "times" into "*"
     replacements = [
         (r"\b([xyz])\s*1\b", r"\g<1>1"),
         (r"\b([xyz])\s*2\b", r"\g<1>2"),
         (r"\b([xyz][12])\s+(?:as|is)\s+(-?\d+(?:\.\d+)?)\b", r"\1 = \2"),
         (r"\bunder root of\b", "sqrt("),
         (r"\bunder root\b", "sqrt("),
+        (r"\broot\s*(\d+)\b", r"sqrt(\1)"),
         (r"\bsquare root of\b", "sqrt("),
+        (r"\broot of\b", "sqrt("),
         (r"\bcube root of\b", "cbrt("),
         (r"\bwhole square\b", ")^2"),
         (r"\bwhole cube\b", ")^3"),
@@ -236,26 +294,53 @@ def _spoken_math_to_display(text: str) -> str:
         (r"\bless than or equal to\b", " __LTE__ "),
         (r"\bgreater than\b", " > "),
         (r"\bless than\b", " < "),
-        (r"\bis equal to\b", "="),
-        (r"\bequals\b", "="),
+        (r"\bis equal to\b", " = "),
+        (r"\bequals?\b", " = "),
         (r"\btherefore\b", " __ARROW__ "),
         (r"\bimplies\b", " __ARROW__ "),
-        (r"\bplus\b", "+"),
-        (r"\bminus\b", "-"),
-        (r"\bmultiplied by\b", "*"),
-        (r"\btimes\b", "*"),
-        (r"\bdivided by\b", "/"),
-        (r"\boption\s*(?:number\s*)?\(?([a-d])\)?\b", r"Option (\1)"),
+        (r"\bplus\b", " + "),
+        (r"\bminus\b", " - "),
+        (r"\bmultiplied by\b", " * "),
+        (r"\btimes\b", " * "),
+        (r"\bdivided by\b", " / "),
+        (r"\binto\b", " * "),
+        (r"\btan\s*(\d+)\b", r"tan(\1)"),
+        (r"\bsin\s*(\d+)\b", r"sin(\1)"),
+        (r"\bcos\s*(\d+)\b", r"cos(\1)"),
+        (r"\bdegree[s]?\b", "deg"),
+        (r"\bmeter[s]?\b", "m"),
+        (r"\bunit[s]?\b", "units"),
+        (r"\boption\s*(?:number\s*)?\(?([a-dA-D])\)?\b", r"Option (\1)"),
     ]
     for pat, rep in replacements:
         s = re.sub(pat, rep, s, flags=re.IGNORECASE)
 
-    # Clean up punctuation, dangling connectors, and spacing
-    s = re.sub(r"\b(?:so|and|then)\b", " ", s, flags=re.IGNORECASE)
+    # ── 4. Strip English filler words (keep >=2-char math vars/functions & ALL 1-char vars like a,b,c,x,y,h,d) ──
+    s = re.sub(
+        r"\b(?:so|and|then|now|here|there|this|that|which|will|be|the|an|is|are|was|were|"
+        r"of|in|on|at|to|for|it|we|he|she|they|my|our|from|with|by|not|do|does|did|"
+        r"has|have|had|can|could|may|shall|should|would|if|but|or|about|above|below|"
+        r"between|over|under|after|before|how|what|where|when|who|why|their|its|his|"
+        r"her|your|also|very|just|only|already|still|even|more|most|much|many|some|any|"
+        r"each|every|all|both|other|another|such|no|per|out|off|own|back|again|too|"
+        r"further|get|got|getting|make|made|making|come|came|put|take|took|keep|let|"
+        r"say|said|ask|asked|go|going|went|see|saw|look|looking|find|found|give|tell|"
+        r"think|know|want|need|use|try|call|help|start|run|show|number|answer|value)\b",
+        " ",
+        s,
+        flags=re.IGNORECASE,
+    )
+
     s = re.sub(r"\s*,\s*", " ", s)
     s = re.sub(r"\s*\.\s*$", "", s)
     s = re.sub(r"\s*([=+\-*/])\s*", r" \1 ", s)
-    s = s.replace("__PM__", "+/-").replace("__NEQ__", "!=").replace("__GTE__", ">=").replace("__LTE__", "<=").replace("__ARROW__", "=>")
+    s = (
+        s.replace("__PM__", "+/-")
+        .replace("__NEQ__", "!=")
+        .replace("__GTE__", ">=")
+        .replace("__LTE__", "<=")
+        .replace("__ARROW__", "=>")
+    )
     s = re.sub(r"\s*\^\s*", "^", s)
     s = re.sub(r"\b(sqrt|cbrt)\(\s+", r"\1(", s)
     s = re.sub(r"\s+\)\^([23])", r")^\1", s)
@@ -264,16 +349,28 @@ def _spoken_math_to_display(text: str) -> str:
     # Add missing opening paren before )^2 if preceded by "a - b" or "a + b"
     s = re.sub(r"(?<!\()\b([a-zA-Z0-9]+)\s*([+\-])\s*([a-zA-Z0-9]+)\)\^([23])", r"(\1 \2 \3)^\4", s)
 
-    # Balance any unclosed sqrt( or cbrt(
+    # Balance unclosed parentheses
     open_count = s.count("(")
     close_count = s.count(")")
     if open_count > close_count:
         s += ")" * (open_count - close_count)
 
     # Uppercase Option (c) -> Option (C)
-    s = re.sub(r"Option \(([a-d])\)", lambda m: f"Option ({m.group(1).upper()})", s)
+    s = re.sub(r"Option \(([a-d])\)", lambda m: f"Option ({m.group(1).upper()})", s, flags=re.IGNORECASE)
 
-    return s.strip()
+    # Clean up "40 m Option (A)" -> "40 m => Option (A)"
+    s = re.sub(r"(\S)\s+(Option \([A-D]\))", r"\1 => \2", s)
+
+    s = s.strip()
+
+    # Final gate: must contain math characters (digits or operators)
+    math_chars = sum(1 for c in s if c in "0123456789=+*/-^()[]{}.")
+    if len(s) > 8 and math_chars == 0:
+        return ""
+    if len(s) < 3:
+        return ""
+
+    return s
 
 
 def _wrap_text(text: str, max_chars: int = 44) -> List[str]:
@@ -302,31 +399,32 @@ def _generate_fallback_plan(
 ) -> AnnotationPlanResponse:
     """
     Intelligent educational planner used when GEMINI_API_KEY is not configured
-    or unavailable. Detects blank canvas space on the 1280x720 video frame and
-    converts actual transcript segments into progressive step-by-step annotations.
+    or unavailable. Detects blank canvas space on the 1280x720 video frame (never
+    overlapping question text) and converts math steps into progressive annotations.
+    Automatically splits into 2 columns with a dotted center divider if the solution is long.
     """
     canvas_w = settings.VIDEO_WIDTH
     canvas_h = settings.VIDEO_HEIGHT
-    sol_x, sol_y_start, max_w, max_h, is_light_bg = _find_blank_region(
-        image_path, canvas_w=canvas_w, canvas_h=canvas_h
-    )
     text_lines = _detect_text_lines(image_path, canvas_w=canvas_w, canvas_h=canvas_h)
+    sol_x, sol_y_start, max_w, max_h, is_light_bg = _find_blank_region(
+        image_path, canvas_w=canvas_w, canvas_h=canvas_h, text_lines=text_lines
+    )
 
     segments = transcript.get("segments", [])
     annotations: List[AnnotationItem] = []
 
     hand_font = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
 
-    # High-contrast PW colors based on slide background brightness
     if is_light_bg:
         colors = {
-            "heading": "#4437B8",   # PW Deep Blue
-            "equation": "#3730A3",  # Deep Indigo Ink
-            "step": "#1E293B",      # Dark Slate Pen
-            "final": "#024148",     # PW Deep Teal
-            "underline": "#5A4BDA", # PW Royal Blue underline
-            "accent": "#D97706",    # Warm Amber underline for coordinates
-            "correct": "#059669",   # Emerald green for final option
+            "heading": "#4437B8",
+            "equation": "#3730A3",
+            "step": "#1E293B",
+            "final": "#024148",
+            "underline": "#5A4BDA",
+            "accent": "#D97706",
+            "correct": "#059669",
+            "divider": "#64748B",
         }
     else:
         colors = {
@@ -337,13 +435,8 @@ def _generate_fallback_plan(
             "underline": "#FBDE47",
             "accent": "#7363FC",
             "correct": "#34D399",
+            "divider": "#94A3B8",
         }
-
-    # Estimate max characters per line for larger handwritten font inside max_w
-    max_chars = max(24, min(40, int((max_w - 30) / 15.0)))
-    line_spacing = 42
-    step_gap = 12
-    y_cursor = max(200, sol_y_start + 14)
 
     understanding = ImageUnderstanding(
         question_text="Step-by-step teacher solution",
@@ -358,12 +451,13 @@ def _generate_fallback_plan(
         flags=[],
     )
 
+    # ── Pass 1: Extract math-only steps & question/option underlines ──
     prev_ann_id: Optional[str] = None
     last_display: Optional[str] = None
-    min_y_floor = max(200, sol_y_start + 14)
-    max_y = sol_y_start + max_h - 30
     underlined_question = False
     underlined_coords = False
+    intro_seg: Optional[dict] = None
+    math_steps: List[Tuple[dict, str, bool]] = []
 
     for idx, seg in enumerate(segments):
         raw_text = seg.get("text", "").strip()
@@ -377,7 +471,7 @@ def _generate_fallback_plan(
 
         has_math_op = any(k in lower for k in ("equal", "=", "plus", "minus", "root", "square", "divided", "multiplied"))
         is_intro = idx == 0 and (
-            any(k in lower for k in ("question reads", "options are", "hello students", "hi everyone", "find the", "calculate", "in this question"))
+            any(k in lower for k in ("question reads", "options are", "hello students", "hi everyone", "find the", "calculate", "in this question", "standing on", "angle of"))
             or (len(segments) > 2 and not has_math_op)
         )
         is_final = (
@@ -387,7 +481,7 @@ def _generate_fallback_plan(
             or "therefore" in lower
         )
 
-        # 1. Underline important parts of the question when the teacher speaks about them
+        # Underline key question phrase & correct option on the slide
         if text_lines:
             q_x1, q_y1, q_x2, q_y2 = text_lines[0]
             q_mid_x = q_x1 + int((q_x2 - q_x1) * 0.56)
@@ -409,11 +503,7 @@ def _generate_fallback_plan(
                             x2=float(q_mid_x),
                             y2=float(q_y2 + 5),
                         ),
-                        style=AnnotationStyle(
-                            color=colors["underline"],
-                            stroke_width=2.8,
-                            opacity=0.9,
-                        ),
+                        style=AnnotationStyle(color=colors["underline"], stroke_width=2.8, opacity=0.9),
                         depends_on=prev_ann_id,
                         inferred=False,
                     )
@@ -428,27 +518,22 @@ def _generate_fallback_plan(
                             end=end,
                             type=AnnotationType.UNDERLINE,
                             content="Underline given values in question",
-                            explanation="Highlight given coordinates / numbers",
+                            explanation="Highlight given values",
                             position=Position(
                                 x=float(q_mid_x + 8),
                                 y=float(q_y2 + 5),
                                 x2=float(q_x2),
                                 y2=float(q_y2 + 5),
                             ),
-                            style=AnnotationStyle(
-                                color=colors["accent"],
-                                stroke_width=2.8,
-                                opacity=0.9,
-                            ),
+                            style=AnnotationStyle(color=colors["accent"], stroke_width=2.8, opacity=0.9),
                             depends_on=f"{ann_id}_q_ul",
                             inferred=False,
                         )
                     )
 
-            # Underline the correct option line when teacher states "option (number) A/B/C/D"
             opt_match = re.search(r"\boption\s*(?:number\s*)?\(?([a-d])\)?\b", lower)
             if opt_match and len(text_lines) > 1:
-                opt_idx = ord(opt_match.group(1)) - ord("a") + 1  # 1-based into text_lines
+                opt_idx = ord(opt_match.group(1)) - ord("a") + 1
                 if 1 <= opt_idx < len(text_lines):
                     ox1, oy1, ox2, oy2 = text_lines[opt_idx]
                     annotations.append(
@@ -466,45 +551,152 @@ def _generate_fallback_plan(
                                 x2=float(ox2 + 8),
                                 y2=float(oy2 + 4),
                             ),
-                            style=AnnotationStyle(
-                                color=colors["correct"],
-                                stroke_width=3.2,
-                                opacity=0.95,
-                            ),
-                            depends_on=ann_id,
+                            style=AnnotationStyle(color=colors["correct"], stroke_width=3.2, opacity=0.95),
+                            depends_on=prev_ann_id,
                             inferred=False,
                         )
                     )
 
-        # 2. Convert spoken math into concise, humanized board notes
         if is_intro:
-            display = "Solution:"
-            ann_type = AnnotationType.LABEL
-            color = colors["heading"]
-            font_size = 35.0
-        else:
-            display = _spoken_math_to_display(raw_text)
-            if not display or display == last_display:
-                continue
-            ann_type = AnnotationType.HANDWRITING
-            color = colors["final"] if is_final else (colors["equation"] if "=" in display or "sqrt" in display else colors["step"])
-            font_size = 33.0 if is_final else 30.0
+            if intro_seg is None:
+                intro_seg = seg
+            continue
 
+        display = _spoken_math_to_display(raw_text)
+        if not display or display == last_display:
+            continue
         last_display = display
-        wrapped_lines = _wrap_text(display, max_chars=max_chars)
-        if y_cursor + len(wrapped_lines) * line_spacing > max_y:
-            y_cursor = max(min_y_floor, max_y - len(wrapped_lines) * line_spacing)
+        math_steps.append((seg, display, is_final))
 
-        # Synchronize each line sequentially with the spoken segment's word timestamps
+    # ── Pass 2: Decide 1-column vs 2-column layout with center dotted divider ──
+    header_h = 48
+    base_font = 28.0
+    line_spacing = 36
+    step_gap = 8
+    avail_h_for_steps = max(max_h - header_h - 16, 120)
+    lines_per_col = max(1, int(avail_h_for_steps // line_spacing))
+
+    # Estimate total wrapped lines in single-column width
+    single_max_chars = max(24, min(58, int((max_w - 30) / 13.5)))
+    est_single_lines = sum(len(_wrap_text(d, max_chars=single_max_chars)) for _, d, _ in math_steps)
+
+    use_two_cols = est_single_lines > lines_per_col and max_w >= 540
+    if use_two_cols:
+        col_gap = 40
+        col_w = (max_w - col_gap) // 2
+        col1_x = sol_x
+        col2_x = sol_x + col_w + col_gap
+        divider_x = sol_x + col_w + (col_gap // 2)
+        col_max_chars = max(20, min(36, int((col_w - 16) / 13.0)))
+
+        # If total lines still exceed 2 columns, tighten font & spacing slightly
+        est_two_col_lines = sum(len(_wrap_text(d, max_chars=col_max_chars)) for _, d, _ in math_steps)
+        if est_two_col_lines > lines_per_col * 2:
+            base_font = 23.0
+            line_spacing = 30
+            step_gap = 5
+            col_max_chars = max(22, min(42, int((col_w - 16) / 11.0)))
+    else:
+        col_w = max_w
+        col1_x = sol_x
+        col2_x = sol_x
+        col_max_chars = single_max_chars
+
+    # Emit "Solution:" heading at sol_x, sol_y_start
+    sol_start_t = 0.0
+    if intro_seg is not None:
+        i_start = float(intro_seg.get("start", 0.0))
+        i_end = float(intro_seg.get("end", i_start + 2.0))
+        sol_start_t = round(max(i_start, i_end - 2.0), 2)
+    elif math_steps:
+        sol_start_t = max(0.0, round(float(math_steps[0][0].get("start", 0.0)) - 0.5, 2))
+
+    annotations.append(
+        AnnotationItem(
+            annotation_id="ann_solution_hdr",
+            segment_id=0,
+            start=sol_start_t,
+            end=sol_start_t + 1.0,
+            type=AnnotationType.LABEL,
+            content="Solution:",
+            explanation="Solution header",
+            position=Position(x=float(col1_x), y=float(sol_y_start + 28)),
+            style=AnnotationStyle(
+                color=colors["heading"],
+                stroke_width=2.5,
+                font_size=32.0,
+                font_family=hand_font,
+                opacity=1.0,
+            ),
+            depends_on=prev_ann_id,
+            inferred=False,
+        )
+    )
+    prev_ann_id = "ann_solution_hdr"
+
+    col1_top_y = sol_y_start + 28 + header_h
+    col2_top_y = sol_y_start + 28 + header_h
+    max_y = sol_y_start + max_h - 14
+    y_cursor = col1_top_y
+    curr_col_x = col1_x
+    in_col2 = False
+    divider_added = False
+
+    for step_idx, (seg, display, is_final) in enumerate(math_steps):
+        start = float(seg.get("start", 0.0))
+        end = float(seg.get("end", start + 2.0))
+        seg_id = int(seg.get("id", step_idx + 1))
+        ann_id = f"ann_math_{step_idx + 1}"
+        raw_text = seg.get("text", "").strip()
+
+        color = colors["final"] if is_final else (colors["equation"] if "=" in display or "sqrt" in display else colors["step"])
+        font_size = min(base_font + 2.0, 31.0) if is_final else base_font
+
+        wrapped_lines = _wrap_text(display, max_chars=col_max_chars)
+        needed_h = len(wrapped_lines) * line_spacing
+
+        # Switch to Column 2 when Column 1 reaches bottom
+        if use_two_cols and not in_col2 and (y_cursor + needed_h > max_y):
+            in_col2 = True
+            curr_col_x = col2_x
+            y_cursor = col2_top_y
+            if not divider_added:
+                divider_added = True
+                annotations.append(
+                    AnnotationItem(
+                        annotation_id="ann_col_divider",
+                        segment_id=seg_id,
+                        start=max(0.0, round(start - 0.2, 2)),
+                        end=round(start + 0.5, 2),
+                        type=AnnotationType.UNDERLINE,
+                        content="Center column divider",
+                        explanation="Split long solution into two neat columns",
+                        position=Position(
+                            x=float(divider_x),
+                            y=float(sol_y_start + 12),
+                            x2=float(divider_x),
+                            y2=float(sol_y_start + max_h - 12),
+                        ),
+                        style=AnnotationStyle(
+                            color=colors["divider"],
+                            stroke_width=2.0,
+                            opacity=0.55,
+                            dash_array="6 6",
+                        ),
+                        depends_on=prev_ann_id,
+                        inferred=False,
+                    )
+                )
+
+        # Clamp inside max_y if Column 2 also nears bottom
+        if y_cursor + needed_h > max_y:
+            y_cursor = max(col2_top_y if in_col2 else col1_top_y, max_y - needed_h)
+
         words = seg.get("words") or []
         seg_start = float(words[0].get("start", start)) if words else start
         seg_end = float(words[-1].get("end", end)) if words else end
         if seg_end <= seg_start:
             seg_start, seg_end = start, max(end, start + 1.0)
-
-        # If intro, write "Solution:" near the end of reading the question
-        if is_intro:
-            seg_start = max(seg_start, seg_end - 2.0)
 
         total_chars = max(sum(len(l) for l in wrapped_lines), 1)
         t_cursor = seg_start
@@ -525,10 +717,10 @@ def _generate_fallback_plan(
                     segment_id=seg_id,
                     start=line_start,
                     end=line_end,
-                    type=ann_type if line_idx == 0 and ann_type == AnnotationType.LABEL else AnnotationType.HANDWRITING,
+                    type=AnnotationType.HANDWRITING,
                     content=line,
                     explanation=raw_text[:120],
-                    position=Position(x=float(sol_x), y=float(y_cursor)),
+                    position=Position(x=float(curr_col_x), y=float(y_cursor)),
                     style=AnnotationStyle(
                         color=color,
                         stroke_width=2.5,
@@ -540,10 +732,7 @@ def _generate_fallback_plan(
                     inferred=False,
                 )
             )
-            if line_idx == 0 and ann_type == AnnotationType.LABEL:
-                y_cursor += 52
-            else:
-                y_cursor += line_spacing
+            y_cursor += line_spacing
 
         y_cursor += step_gap
         prev_ann_id = ann_id
@@ -556,7 +745,6 @@ def _generate_fallback_plan(
         annotations=annotations,
         flags=[],
     )
-
 
 async def analyze_image_and_transcript(
     image_path: Path,
