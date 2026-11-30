@@ -74,7 +74,7 @@ def _render_frames_and_encode(
 
         render_jobs[video_id]["progress"] = 25.0
 
-        # 2. Extract annotations and build smooth writing-animation timeline
+        # 2. Extract annotations and build fast keyframe timeline (1 keyframe per step)
         ann_plan = plan_data.get("annotation_plan", {})
         annotations = ann_plan.get("annotations", [])
         annotations = sorted(annotations, key=lambda a: float(a.get("start", 0.0)))
@@ -82,82 +82,31 @@ def _render_frames_and_encode(
         audio_duration = get_audio_duration_seconds(audio_path)
         logger.info(f"Rendering video for session {session_id}, audio duration: {audio_duration:.2f}s")
 
-        # Each annotation animates from progress 0 -> 1 in sync with its spoken [start, end] window
-        anim_windows: Dict[str, tuple[float, float]] = {}
+        # Collect exact timestamps when each annotation appears (instant step-by-step sync)
+        boundaries = {0.0}
         for ann in annotations:
-            aid = str(ann.get("annotation_id", ""))
-            s = float(ann.get("start", 0.0))
-            e = float(ann.get("end", s + 2.0))
-            ann_type = ann.get("type", "handwriting")
-            if ann_type in ("underline", "shape", "label"):
-                write_dur = min(max((e - s) * 0.65, 0.5), 1.8)
-            else:
-                # Pace handwriting across the actual spoken duration of this line
-                write_dur = max((e - s) * 0.92, 0.6)
-            anim_windows[aid] = (s, s + write_dur)
-
-        # Build sample timestamps: 2 FPS during active writing, single hold frame when idle
-        ANIM_STEP = 0.5  # fast pen-writing animation suited for 0.1 vCPU free-tier hosts
-        sample_times: List[float] = [0.0]
-
-        def is_writing_at(t: float) -> bool:
-            for (ws, we) in anim_windows.values():
-                if ws <= t < we:
-                    return True
-            return False
-
-        # Collect all key boundaries (animation starts & ends)
-        boundaries = {0.0, round(audio_duration, 2)}
-        for (ws, we) in anim_windows.values():
-            if 0.0 < ws < audio_duration:
-                boundaries.add(round(ws, 2))
-            if 0.0 < we < audio_duration:
-                boundaries.add(round(we, 2))
-        sorted_bounds = sorted(boundaries)
-
-        for b_idx in range(len(sorted_bounds) - 1):
-            b_start = sorted_bounds[b_idx]
-            b_end = sorted_bounds[b_idx + 1]
-            if b_end - b_start <= 0.02:
-                continue
-            if is_writing_at(b_start + 0.01):
-                t = b_start
-                while t < b_end - 0.02:
-                    sample_times.append(round(t, 3))
-                    t += ANIM_STEP
-            else:
-                sample_times.append(round(b_start, 3))
-
-        sample_times = sorted(set(sample_times))
-        if not sample_times:
-            sample_times = [0.0]
+            s = max(0.0, float(ann.get("start", 0.0)))
+            if s < audio_duration:
+                boundaries.add(round(s, 2))
+        sample_times: List[float] = sorted(boundaries) or [0.0]
 
         render_jobs[video_id]["progress"] = 40.0
 
-        # 3. Render PNG frames for each timestamp
+        # 3. Render one crisp composited frame per annotation step
         concat_entries: List[str] = []
         import io
         total_samples = len(sample_times)
 
         for idx, t_curr in enumerate(sample_times):
             t_next = sample_times[idx + 1] if idx + 1 < total_samples else audio_duration
-            seg_duration = max(t_next - t_curr, 0.04)
+            seg_duration = max(t_next - t_curr, 0.05)
 
-            visible_anns = []
-            progress_map: Dict[str, float] = {}
-            active_id = None
-
-            for ann in annotations:
-                aid = str(ann.get("annotation_id", ""))
-                ws, we = anim_windows.get(aid, (0.0, 1.0))
-                if t_curr >= ws:
-                    visible_anns.append(ann)
-                    if t_curr >= we:
-                        progress_map[aid] = 1.0
-                    else:
-                        prog = (t_curr - ws) / max(we - ws, 0.1)
-                        progress_map[aid] = max(0.06, min(1.0, prog))
-                        active_id = aid
+            visible_anns = [
+                ann for ann in annotations
+                if max(0.0, float(ann.get("start", 0.0))) <= t_curr + 0.01
+            ]
+            progress_map = {str(ann.get("annotation_id", "")): 1.0 for ann in visible_anns}
+            active_id = str(visible_anns[-1].get("annotation_id", "")) if visible_anns else None
 
             svg_str = build_svg_document(
                 visible_anns,
@@ -178,7 +127,7 @@ def _render_frames_and_encode(
             frame_img.convert("RGB").save(frame_filepath, format="BMP")
 
             concat_entries.append(f"file '{frame_filename}'\nduration {seg_duration:.3f}")
-            if idx % 10 == 0:
+            if idx % 5 == 0:
                 render_jobs[video_id]["progress"] = 40.0 + (idx / max(total_samples, 1)) * 30.0
 
         # Final hold frame for ffmpeg concat demuxer
@@ -191,7 +140,7 @@ def _render_frames_and_encode(
 
         render_jobs[video_id]["progress"] = 70.0
 
-        # 4. Run FFmpeg command to composite video + audio into MP4
+        # 4. Run FFmpeg command to composite video + audio into MP4 (optimized for 0.1 vCPU)
         ffmpeg_cmd = [
             "ffmpeg",
             "-y",
@@ -202,12 +151,12 @@ def _render_frames_and_encode(
             "-c:v", "libx264",
             "-preset", "ultrafast",
             "-tune", "stillimage",
-            "-crf", "28",
+            "-crf", "30",
             "-threads", "2",
             "-pix_fmt", "yuv420p",
-            "-r", "5",
+            "-r", "2",
             "-c:a", "aac",
-            "-b:a", "128k",
+            "-b:a", "64k",
             "-movflags", "+faststart",
             "-shortest",
             str(out_video_path),
