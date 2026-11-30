@@ -84,7 +84,7 @@ class AnnotationStyle(BaseModel):
     color: str = "#FF0000"
     stroke_width: float = 2.0
     font_size: float = 18.0
-    font_family: str = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
+    font_family: str = "Kalam, 'Patrick Hand', Caveat, 'DejaVu Sans', cursive"
     opacity: float = 1.0
     fill: Optional[str] = None
     dash_array: Optional[str] = None

@@ -8,6 +8,7 @@ interface Props {
 }
 
 export default function VideoPlayer({ videoStatus }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
 
@@ -19,6 +20,18 @@ export default function VideoPlayer({ videoStatus }: Props) {
       videoRef.current.play();
     }
     setPlaying(!playing);
+  };
+
+  const toggleFullscreen = () => {
+    const el = videoRef.current || containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen().catch(() => {});
+    } else if ((el as unknown as { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen) {
+      (el as unknown as { webkitEnterFullscreen: () => void }).webkitEnterFullscreen();
+    }
   };
 
   const isReady = videoStatus.status === 'completed' && videoStatus.videoUrl;
@@ -79,7 +92,7 @@ export default function VideoPlayer({ videoStatus }: Props) {
       {isReady && videoStatus.videoUrl && (
         <div className="space-y-4">
           {/* Video element */}
-          <div className="relative rounded-2xl overflow-hidden bg-black border-2 border-[#D2CCFF] aspect-video shadow-lg shadow-[#5A4BDA]/10">
+          <div ref={containerRef} className="relative rounded-2xl overflow-hidden bg-black border-2 border-[#D2CCFF] aspect-video shadow-lg shadow-[#5A4BDA]/10">
             <video
               ref={videoRef}
               src={videoStatus.videoUrl}
@@ -114,6 +127,19 @@ export default function VideoPlayer({ videoStatus }: Props) {
                     Play Video
                   </>
                 )}
+              </button>
+              <button
+                onClick={toggleFullscreen}
+                className="btn-secondary text-sm"
+                title="View video in full screen"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" className="w-4 h-4 text-[#5A4BDA]">
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+                Full Screen
               </button>
             </div>
 

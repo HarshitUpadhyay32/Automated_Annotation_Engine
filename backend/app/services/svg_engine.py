@@ -17,7 +17,7 @@ from app.models.schemas import (
 
 logger = logging.getLogger(__name__)
 
-HANDWRITING_FONT = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
+HANDWRITING_FONT = "Kalam, 'Patrick Hand', Caveat, 'DejaVu Sans', cursive"
 
 _UNICODE_TO_ASCII_MATH = {
     "√": "sqrt",

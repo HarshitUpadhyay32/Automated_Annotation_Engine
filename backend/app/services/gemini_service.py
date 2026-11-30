@@ -174,13 +174,15 @@ def _find_blank_region(
 
         candidates: List[Tuple[int, int, int, int]] = []
         if text_lines:
+            q_min_x = max(36, min(85, min(tx1 for (tx1, _, _, _) in text_lines)))
             q_max_y = max(ty2 for (_, _, _, ty2) in text_lines)
             q_max_x = max(tx2 for (_, _, tx2, _) in text_lines)
 
-            # Option A: Full-width workspace strictly BELOW all question + option lines
+            # Option A: Full-width workspace strictly BELOW all question + option lines,
+            # aligned with the question's left margin (where humans naturally start writing)
             if q_max_y < canvas_h - 180:
                 by = q_max_y + 26
-                candidates.append((60, by, canvas_w - 120, canvas_h - by - 24))
+                candidates.append((q_min_x, by, canvas_w - q_min_x - 44, canvas_h - by - 24))
 
             # Option B: Right-side workspace strictly to the right of left-aligned questions
             if q_max_x < canvas_w * 0.52:
@@ -413,7 +415,7 @@ def _generate_fallback_plan(
     segments = transcript.get("segments", [])
     annotations: List[AnnotationItem] = []
 
-    hand_font = "Caveat, 'Patrick Hand', Kalam, 'DejaVu Sans', cursive"
+    hand_font = "Kalam, 'Patrick Hand', Caveat, 'DejaVu Sans', cursive"
 
     if is_light_bg:
         colors = {

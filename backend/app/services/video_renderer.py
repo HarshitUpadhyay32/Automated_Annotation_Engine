@@ -74,7 +74,7 @@ def _render_frames_and_encode(
 
         render_jobs[video_id]["progress"] = 25.0
 
-        # 2. Extract annotations and build fast keyframe timeline (1 keyframe per step)
+        # 2. Extract annotations and build fast 3-step pen-writing animation timeline
         ann_plan = plan_data.get("annotation_plan", {})
         annotations = ann_plan.get("annotations", [])
         annotations = sorted(annotations, key=lambda a: float(a.get("start", 0.0)))
@@ -82,17 +82,42 @@ def _render_frames_and_encode(
         audio_duration = get_audio_duration_seconds(audio_path)
         logger.info(f"Rendering video for session {session_id}, audio duration: {audio_duration:.2f}s")
 
-        # Collect exact timestamps when each annotation appears (instant step-by-step sync)
+        # Each annotation animates left-to-right in 3 crisp steps over ~0.75-1.05s
+        # (fast enough for ~5-10s total render while showing real pen-writing motion)
+        anim_windows: Dict[str, tuple[float, float]] = {}
         boundaries = {0.0}
         for ann in annotations:
+            aid = str(ann.get("annotation_id", ""))
             s = max(0.0, float(ann.get("start", 0.0)))
-            if s < audio_duration:
-                boundaries.add(round(s, 2))
-        sample_times: List[float] = sorted(boundaries) or [0.0]
+            e = max(s + 0.5, float(ann.get("end", s + 1.5)))
+            ann_type = str(ann.get("type", "handwriting"))
+
+            # Dotted divider appears in 2 quick steps; text/underlines in 3 steps
+            if aid == "ann_col_divider":
+                write_dur = 0.4
+                steps = (0.0, 0.4)
+            else:
+                write_dur = min(max((e - s) * 0.55, 0.5), 1.05)
+                steps = (0.0, round(write_dur * 0.35, 2), round(write_dur * 0.72, 2), round(write_dur, 2))
+
+            anim_windows[aid] = (s, s + write_dur)
+            for offset in steps:
+                t_pt = round(s + offset, 2)
+                if 0.0 <= t_pt < audio_duration:
+                    boundaries.add(t_pt)
+
+        # Merge timestamps closer than 0.22s to keep total frame count compact (~35-55 frames)
+        raw_sorted = sorted(boundaries)
+        sample_times: List[float] = []
+        for t in raw_sorted:
+            if not sample_times or (t - sample_times[-1] >= 0.22):
+                sample_times.append(t)
+        if not sample_times:
+            sample_times = [0.0]
 
         render_jobs[video_id]["progress"] = 40.0
 
-        # 3. Render one crisp composited frame per annotation step
+        # 3. Render one composited frame per animation keyframe
         concat_entries: List[str] = []
         import io
         total_samples = len(sample_times)
@@ -101,12 +126,21 @@ def _render_frames_and_encode(
             t_next = sample_times[idx + 1] if idx + 1 < total_samples else audio_duration
             seg_duration = max(t_next - t_curr, 0.05)
 
-            visible_anns = [
-                ann for ann in annotations
-                if max(0.0, float(ann.get("start", 0.0))) <= t_curr + 0.01
-            ]
-            progress_map = {str(ann.get("annotation_id", "")): 1.0 for ann in visible_anns}
-            active_id = str(visible_anns[-1].get("annotation_id", "")) if visible_anns else None
+            visible_anns = []
+            progress_map: Dict[str, float] = {}
+            active_id = None
+
+            for ann in annotations:
+                aid = str(ann.get("annotation_id", ""))
+                ws, we = anim_windows.get(aid, (0.0, 0.8))
+                if t_curr >= ws - 0.01:
+                    visible_anns.append(ann)
+                    if t_curr >= we - 0.01:
+                        progress_map[aid] = 1.0
+                    else:
+                        prog = (t_curr - ws) / max(we - ws, 0.1)
+                        progress_map[aid] = max(0.22, min(1.0, prog))
+                        active_id = aid
 
             svg_str = build_svg_document(
                 visible_anns,
@@ -154,7 +188,7 @@ def _render_frames_and_encode(
             "-crf", "30",
             "-threads", "2",
             "-pix_fmt", "yuv420p",
-            "-r", "2",
+            "-r", "4",
             "-c:a", "aac",
             "-b:a", "64k",
             "-movflags", "+faststart",
